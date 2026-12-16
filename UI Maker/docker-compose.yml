@@ -1,12 +1,26 @@
-
 services:
   backend:
     build: ./backend
     ports:
       - "8000:8000"
+    environment:
+      UI_MAKER_PUBLIC_URL: ${UI_MAKER_PUBLIC_URL:-http://localhost:3000}
+      UI_MAKER_MCP_TOKEN: ${UI_MAKER_MCP_TOKEN:-}
+      UI_MAKER_DATA_DIR: /data
+      UI_MAKER_MCP_ALLOWED_HOSTS: ${UI_MAKER_MCP_ALLOWED_HOSTS:-}
+      UI_MAKER_MCP_ALLOWED_ORIGINS: ${UI_MAKER_MCP_ALLOWED_ORIGINS:-}
+    volumes:
+      - ui-maker-data:/data
+
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:8000}
     ports:
-      - "3000:3000"
+      - "3000:80"
     depends_on:
       - backend
+
+volumes:
+  ui-maker-data:

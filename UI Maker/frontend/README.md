@@ -1,70 +1,62 @@
-# Getting Started with Create React App
+# UI Maker frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+React editor for the UI Maker visual app builder. Drag widgets onto a
+390 × 844 phone canvas, edit their properties, and generate code for **Kivy**,
+**React**, **Flutter**, or **Flet**.
 
-## Available Scripts
+## Features
 
-In the project directory, you can run:
+- **Drag & drop toolbox** — 15 widget types: Button, TextField, Label,
+  Rectangle, Switch, Checkbox, Slider, ProgressBar, Image, Card,
+  FloatingActionButton, Avatar, Divider, Icon, and Dropdown. Drag a tile onto
+  the canvas (or press `+` to add at the center).
+- **Freeform canvas** — drag to move, corner handle to resize, snap-free absolute
+  positioning shared by every code target.
+- **Properties panel** — per-widget content and style fields (labels, colors,
+  font size, corner radius, slider ranges, progress values, card copy/elevation,
+  image URL/fit, icon picker, comma-separated dropdown options), plus X/Y,
+  width/height, z-order, duplicate, and delete.
+- **Undo / redo** and keyboard shortcuts:
+  - `Delete` / `Backspace` — delete selected widget
+  - `Ctrl/Cmd + D` — duplicate selected widget
+  - `Ctrl/Cmd + Z` — undo, `Ctrl/Cmd + Shift + Z` / `Ctrl/Cmd + Y` — redo
+  - `Arrow keys` — nudge 1px, `Shift + Arrows` — nudge 10px
+  - `Esc` — deselect
+- **Code panel** — target picker (Kivy / React / Flutter / Flet), generated file
+  tabs, copy and download. A stale indicator appears when the design changes
+  after generating.
+- **Live MCP mode** — open `http://localhost:3000/?session=<id>` (the URL is
+  returned by the MCP `open_ui_session` tool) to co-edit a shared session:
+  - Live bar shows connection state (with reconnect/resync), viewers, agent
+    edit activity, session status, revision, and **Copy link**.
+  - Agent and browser edits stream over `WS /ws/sessions/{id}` and are sent as
+    ordered REST operations; the server snapshot is reconciled when pending
+    writes settle. Undo/redo is disabled while a live session is attached.
+  - Review banner shows **Approve** / **Request changes** (comment required to
+    request changes), and the approved/locked revision with generated files
+    once approved. Approved files load into the Code tab.
+  - Without `?session=...` the editor behaves as the standalone local builder.
 
-### `npm start`
+## Development
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+```bash
+npm install
+npm start
+```
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+Open <http://localhost:3000>. The backend is expected at
+<http://localhost:8000>; override it with `REACT_APP_API_URL`:
 
-### `npm test`
+```bash
+REACT_APP_API_URL=http://localhost:8000 npm start
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+`REACT_APP_API_URL` is also used to derive the WebSocket URL
+(`http://` → `ws://`, `https://` → `wss://`).
 
-### `npm run build`
+## Build & test
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+```bash
+npm run build
+npm test -- --watchAll=false
+```

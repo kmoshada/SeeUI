@@ -1,42 +1,47 @@
-import React from 'react';
 import { useDroppable } from '@dnd-kit/core';
-import { Button } from './widgets/Button';
-import { TextField } from './widgets/TextField';
-import { Label } from './widgets/Label';
-import { Rectangle } from './widgets/Rectangle';
+import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../lib/constants';
+import { CanvasItem } from './CanvasItem';
 
-const componentMap = {
-  Button: Button,
-  TextField: TextField,
-  Label: Label,
-  Rectangle: Rectangle,
-};
-
-export const Canvas = ({ components, onSelect, selectedComponentId }) => {
-  const { setNodeRef } = useDroppable({
-    id: 'canvas',
-  });
+export function Canvas({ components, selectedId, onSelect, onResize }) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'canvas' });
+  const isEmpty = components.length === 0;
 
   return (
-    <div
-      ref={setNodeRef}
-      style={{ minHeight: '400px', border: '1px solid #4a007a', padding: '20px', flexGrow: 1, backgroundColor: '#0a0a1e', borderRadius: '8px', boxShadow: '0 0 15px rgba(74, 0, 122, 0.7)' }}
-    >
-      {components.map((comp, index) => {
-        const Component = componentMap[comp.type];
-        return (
-          <div
-            key={index}
-            onClick={() => onSelect(index)}
-            style={{
-              border: index === selectedComponentId ? '2px solid blue' : '1px solid transparent',
-              cursor: 'pointer',
-            }}
-          >
-            <Component {...comp.props} />
-          </div>
-        );
-      })}
-    </div>
+    <main className="workspace">
+      <div className="canvas-frame">
+        <div className="canvas-frame-bar">
+          <span className="canvas-device-dot" />
+          <span className="canvas-frame-title">Design Canvas</span>
+          <span className="canvas-dimensions">
+            {CANVAS_WIDTH} × {CANVAS_HEIGHT}
+          </span>
+        </div>
+        <div
+          ref={setNodeRef}
+          className={`canvas-stage${isOver ? ' is-drop-target' : ''}${isEmpty ? ' is-empty' : ''}`}
+          style={{ width: CANVAS_WIDTH, height: CANVAS_HEIGHT }}
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) onSelect(null);
+          }}
+        >
+          {isEmpty && (
+            <div className="canvas-empty">
+              <span className="canvas-empty-badge">Empty canvas</span>
+              <p>Drag a widget from the toolbox and drop it anywhere on the canvas.</p>
+              <span className="canvas-empty-hint">Tip: press + on a widget tile to add it.</span>
+            </div>
+          )}
+          {components.map((component) => (
+            <CanvasItem
+              key={component.id}
+              component={component}
+              selected={component.id === selectedId}
+              onSelect={onSelect}
+              onResize={onResize}
+            />
+          ))}
+        </div>
+      </div>
+    </main>
   );
-};
+}

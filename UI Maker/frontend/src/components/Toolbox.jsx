@@ -1,37 +1,113 @@
-import React from 'react';
 import { useDraggable } from '@dnd-kit/core';
+import { COMPONENT_DEFAULTS, COMPONENT_TYPES } from '../lib/constants';
+import { WidgetRenderer } from './WidgetRenderer';
 
-const Draggable = ({ id, children }) => {
-  const { attributes, listeners, setNodeRef, transform } = useDraggable({
-    id: id,
+const PREVIEW_SIZES = {
+  Button: { width: 64, height: 22 },
+  TextField: { width: 68, height: 22 },
+  Label: { width: 60, height: 18 },
+  Rectangle: { width: 26, height: 26 },
+  Switch: { width: 40, height: 24 },
+  Checkbox: { width: 64, height: 20 },
+  Slider: { width: 66, height: 20 },
+  ProgressBar: { width: 64, height: 12 },
+  Image: { width: 50, height: 35 },
+  Card: { width: 74, height: 40 },
+  FloatingActionButton: { width: 30, height: 30 },
+  Avatar: { width: 32, height: 32 },
+  Divider: { width: 64, height: 16 },
+  Icon: { width: 28, height: 28 },
+  Dropdown: { width: 64, height: 22 },
+};
+
+const PREVIEW_PROPS = {
+  Button: { fontSize: 11 },
+  TextField: { placeholder: 'Email', fontSize: 10 },
+  Label: { fontSize: 12 },
+  Rectangle: { borderRadius: 7 },
+  Switch: { value: true },
+  Checkbox: { label: 'Check', fontSize: 11 },
+  Slider: { value: 60 },
+  ProgressBar: { value: 65, borderRadius: 4 },
+  Image: { borderRadius: 6 },
+  Card: {
+    title: 'Card',
+    subtitle: 'Supporting text',
+    fontSize: 10,
+    borderRadius: 8,
+    elevation: 2,
+    padding: 6,
+    gap: 2,
+    subtitleLines: 1,
+    lineHeight: 1.2,
+  },
+  FloatingActionButton: { borderRadius: 9 },
+  Avatar: { initials: 'AB', fontSize: 13 },
+  Divider: { thickness: 2 },
+  Icon: { icon: 'star', size: 18 },
+  Dropdown: { options: ['One', 'Two'], value: 'One', fontSize: 10, borderRadius: 6 },
+};
+
+function ToolboxItem({ type, onAdd }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `toolbox-${type}`,
+    data: { source: 'toolbox', type },
   });
-  const style = transform ? {
-    transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-  } : {};
+  const preview = PREVIEW_SIZES[type] ?? { width: 60, height: 30 };
 
   return (
-    <div ref={setNodeRef} style={style} {...listeners} {...attributes}>
-      {children}
+    <div
+      ref={setNodeRef}
+      className={`toolbox-card${isDragging ? ' is-dragging' : ''}`}
+      title={`Drag ${type} to the canvas`}
+      {...listeners}
+      {...attributes}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onAdd(type);
+        }
+      }}
+    >
+      <span className="toolbox-preview" style={{ width: preview.width, height: preview.height }}>
+        <WidgetRenderer
+          type={type}
+          props={{ ...COMPONENT_DEFAULTS[type].props, ...PREVIEW_PROPS[type] }}
+        />
+      </span>
+      <span className="toolbox-name">{type}</span>
+      <button
+        type="button"
+        className="toolbox-add"
+        aria-label={`Add ${type}`}
+        title={`Add ${type}`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => onAdd(type)}
+      >
+        +
+      </button>
     </div>
   );
-};
+}
 
-export const Toolbox = () => {
+export function Toolbox({ onAdd }) {
   return (
-    <div style={{ padding: '20px', border: '1px solid #4a007a', borderRadius: '8px', backgroundColor: '#1a002a', boxShadow: '0 0 15px rgba(74, 0, 122, 0.7)', marginRight: '20px', minWidth: '200px' }}>
-      <h3>Toolbox</h3>
-      <Draggable id="Button">
-        <button style={{ background: 'linear-gradient(45deg, #8a2be2, #4b0082)', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '5px', cursor: 'pointer', margin: '5px', boxShadow: '0 2px 5px rgba(0,0,0,0.3)' }}>Button</button>
-      </Draggable>
-      <Draggable id="TextField">
-        <input type="text" placeholder="TextField" readOnly style={{ padding: '8px', borderRadius: '5px', border: '1px solid #6a0dad', backgroundColor: '#2a003a', color: '#e0e0e0', margin: '5px' }} />
-      </Draggable>
-      <Draggable id="Label">
-        <p style={{ background: '#333', color: '#e0e0e0', padding: '8px', borderRadius: '5px', margin: '5px' }}>Label</p>
-      </Draggable>
-      <Draggable id="Rectangle">
-        <div style={{ width: '50px', height: '50px', backgroundColor: 'gray', border: '1px solid black' }}></div>
-      </Draggable>
+    <div className="toolbox">
+      <div className="panel-header">
+        <p className="panel-kicker">Library</p>
+        <h2 className="panel-title">Widgets</h2>
+        <p className="panel-subtitle">Drag a widget onto the canvas, or press + to add it.</p>
+      </div>
+      <div className="toolbox-grid">
+        {COMPONENT_TYPES.map((type) => (
+          <ToolboxItem key={type} type={type} onAdd={onAdd} />
+        ))}
+      </div>
+      <p className="toolbox-tip">
+        Drop widgets anywhere on the canvas. Click a widget to select it, then drag to move or use
+        the corner handle to resize.
+      </p>
     </div>
   );
-};
+}

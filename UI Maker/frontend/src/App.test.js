@@ -1,8 +1,274 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
+import {
+  applySessionOperations,
+  approveSessionReview,
+  getSession,
+  rejectSessionReview,
+  sessionSocketUrl,
+} from './lib/api';
 
-test('renders learn react link', () => {
+jest.mock('./lib/api', () => ({
+  baseURL: 'http://localhost:8000',
+  describeApiError: jest.fn((err) => err?.message || 'Unknown error'),
+  generateCode: jest.fn(),
+  generateSessionCode: jest.fn(),
+  getWidgetCatalog: jest.fn(),
+  listSessions: jest.fn(),
+  createSession: jest.fn(),
+  getSession: jest.fn(),
+  deleteSession: jest.fn(),
+  applySessionOperations: jest.fn(),
+  requestSessionReview: jest.fn(),
+  approveSessionReview: jest.fn(),
+  rejectSessionReview: jest.fn(),
+  sessionSocketUrl: jest.fn(),
+}));
+
+class MockWebSocket {
+  static instances = [];
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.sent = [];
+    MockWebSocket.instances.push(this);
+  }
+
+  send(data) {
+    this.sent.push(JSON.parse(data));
+  }
+
+  close() {
+    this.readyState = 3;
+  }
+
+  open() {
+    this.readyState = 1;
+    if (this.onopen) this.onopen();
+  }
+
+  message(payload) {
+    if (this.onmessage) this.onmessage({ data: JSON.stringify(payload) });
+  }
+
+  serverClose(code = 1006) {
+    this.readyState = 3;
+    if (this.onclose) this.onclose({ code });
+  }
+}
+
+const button = {
+  id: 'c1',
+  type: 'Button',
+  x: 24,
+  y: 32,
+  width: 140,
+  height: 48,
+  props: {
+    label: 'Pay now',
+    background: '#8a2be2',
+    color: '#ffffff',
+    fontSize: 16,
+    borderRadius: 8,
+  },
+};
+
+const baseSession = {
+  id: 'abc123',
+  name: 'Checkout flow',
+  target: 'react',
+  components: [button],
+  revision: 3,
+  status: 'pending_review',
+  review_message: 'Please review the checkout screen.',
+  review_comment: '',
+  review_requested_at: '2026-12-16T10:00:00Z',
+  review_decided_at: null,
+  approved_revision: null,
+  approved_files: null,
+  created_at: '2026-12-16T09:59:00Z',
+  updated_at: '2026-12-16T10:00:00Z',
+  live_url: 'http://localhost:3000/?session=abc123',
+};
+
+const originalWebSocket = global.WebSocket;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  MockWebSocket.instances = [];
+  global.WebSocket = MockWebSocket;
+  sessionSocketUrl.mockReturnValue('ws://localhost:8000/ws/sessions/abc123');
+  getSession.mockResolvedValue(baseSession);
+  applySessionOperations.mockResolvedValue(baseSession);
+  approveSessionReview.mockResolvedValue(baseSession);
+  rejectSessionReview.mockResolvedValue(baseSession);
+  window.history.pushState({}, '', '/');
+});
+
+afterEach(() => {
+  global.WebSocket = originalWebSocket;
+  window.history.pushState({}, '', '/');
+});
+
+test('renders the UI Maker editor', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /ui maker/i })).toBeInTheDocument();
+  expect(screen.getByText(/empty canvas/i)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /generate kivy/i })).toBeInTheDocument();
+  expect(screen.queryByRole('status', { name: /live session status/i })).not.toBeInTheDocument();
+});
+
+test('loads a live session, shows the review banner, and approves it', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+  expect(getSession).toHaveBeenCalledWith('abc123');
+  expect(MockWebSocket.instances).toHaveLength(1);
+  expect(MockWebSocket.instances[0].url).toBe('ws://localhost:8000/ws/sessions/abc123');
+  expect(screen.getByText('Please review the checkout screen.')).toBeInTheDocument();
+  expect(screen.getByText('Pay now')).toBeInTheDocument();
+
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({ type: 'presence', viewers: 2 });
+  });
+  expect(screen.getByText('2 viewers')).toBeInTheDocument();
+  expect(screen.getByText('Live')).toBeInTheDocument();
+
+  const approved = {
+    ...baseSession,
+    revision: 4,
+    status: 'approved',
+    review_comment: 'Looks great',
+    review_decided_at: '2026-12-16T10:05:00Z',
+    approved_revision: 4,
+    approved_files: { 'App.jsx': 'export default function App() { return null; }' },
+  };
+  approveSessionReview.mockResolvedValue(approved);
+
+  fireEvent.click(screen.getByRole('button', { name: /^approve$/i }));
+
+  await waitFor(() =>
+    expect(approveSessionReview).toHaveBeenCalledWith('abc123', '')
+  );
+  const reviewRegion = screen.getByRole('region', { name: /design review/i });
+  await waitFor(() =>
+    expect(within(reviewRegion).getByText(/revision 4 is locked in/i)).toBeInTheDocument()
+  );
+  expect(within(reviewRegion).getByText(/App\.jsx ready for the agent/i)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('tab', { name: /^code$/i }));
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'App.jsx' })).toBeInTheDocument());
+  expect(screen.getByText(/export default function App\(\)/)).toBeInTheDocument();
+});
+
+test('requires a comment before requesting changes and sends the rejection', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const rejectButton = screen.getByRole('button', { name: /request changes/i });
+  fireEvent.click(rejectButton);
+  expect(rejectSessionReview).not.toHaveBeenCalled();
+  expect(
+    screen.getByText(/add a comment describing the changes you want/i)
+  ).toBeInTheDocument();
+
+  const rejected = {
+    ...baseSession,
+    revision: 4,
+    status: 'rejected',
+    review_comment: 'Make the button blue',
+    review_decided_at: '2026-12-16T10:06:00Z',
+  };
+  rejectSessionReview.mockResolvedValue(rejected);
+
+  fireEvent.change(screen.getByLabelText(/review comment/i), {
+    target: { value: 'Make the button blue' },
+  });
+  fireEvent.click(rejectButton);
+
+  await waitFor(() =>
+    expect(rejectSessionReview).toHaveBeenCalledWith('abc123', 'Make the button blue')
+  );
+  const reviewRegion = screen.getByRole('region', { name: /design review/i });
+  await waitFor(() =>
+    expect(within(reviewRegion).getByText(/changes requested/i)).toBeInTheDocument()
+  );
+  expect(
+    within(reviewRegion).getByText(/“Make the button blue”/)
+  ).toBeInTheDocument();
+});
+
+test('sends local edits as session operations and reconciles the response', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  applySessionOperations.mockImplementation(async (_sessionId, operations) => {
+    const added = operations
+      .filter((operation) => operation.op === 'add')
+      .map((operation) => operation.component);
+    return {
+      ...baseSession,
+      revision: 4,
+      status: 'draft',
+      components: [...baseSession.components, ...added],
+      review_message: '',
+      review_requested_at: null,
+    };
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+
+  await waitFor(() => expect(applySessionOperations).toHaveBeenCalled());
+  const [sessionId, operations, clientId] = applySessionOperations.mock.calls[0];
+  expect(sessionId).toBe('abc123');
+  expect(clientId).toEqual(expect.any(String));
+  expect(operations[0]).toMatchObject({ op: 'add', component: { type: 'Button' } });
+  await waitFor(() => expect(screen.getByText('2 widgets')).toBeInTheDocument());
+});
+
+test('applies incoming agent edits over the WebSocket', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const agentSession = {
+    ...baseSession,
+    revision: 5,
+    status: 'draft',
+    review_message: '',
+    review_requested_at: null,
+    components: [
+      ...baseSession.components,
+      {
+        id: 'c2',
+        type: 'Label',
+        x: 40,
+        y: 140,
+        width: 160,
+        height: 32,
+        props: { text: 'Agent added this', color: '#e0e0e0', fontSize: 16 },
+      },
+    ],
+  };
+
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({
+      type: 'session',
+      event: 'operation',
+      actor: 'agent',
+      session: agentSession,
+    });
+  });
+
+  await waitFor(() => expect(screen.getByText('Agent added this')).toBeInTheDocument());
+  expect(screen.getByText(/agent editing/i)).toBeInTheDocument();
+  expect(screen.getByText('rev 5')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: /design review/i })).not.toBeInTheDocument();
 });

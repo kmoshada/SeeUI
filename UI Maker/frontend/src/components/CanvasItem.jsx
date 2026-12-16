@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+import { useDraggable } from '@dnd-kit/core';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, MIN_SIZE } from '../lib/constants';
+import { clamp } from '../lib/utils';
+import { WidgetRenderer } from './WidgetRenderer';
+
+export function CanvasItem({ component, selected, onSelect, onResize }) {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: component.id,
+    data: { source: 'canvas' },
+  });
+  const [draft, setDraft] = useState(null);
+  const cleanupRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (cleanupRef.current) cleanupRef.current();
+    };
+  }, []);
+
+  const width = draft ? draft.width : component.width;
+  const height = draft ? draft.height : component.height;
+
+  const handleResizeStart = (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+    onSelect(component.id);
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startWidth = component.width;
+    const startHeight = component.height;
+    const maxWidth = CANVAS_WIDTH - component.x;
+    const maxHeight = CANVAS_HEIGHT - component.y;
+
+    const compute = (pointerEvent) => ({
+      width: Math.round(clamp(startWidth + pointerEvent.clientX - startX, MIN_SIZE, maxWidth)),
+      height: Math.round(clamp(startHeight + pointerEvent.clientY - startY, MIN_SIZE, maxHeight)),
+    });
+
+    const handleMove = (moveEvent) => setDraft(compute(moveEvent));
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      cleanupRef.current = null;
+    };
+
+    const handleUp = (upEvent) => {
+      cleanup();
+      const next = compute(upEvent);
+      setDraft(null);
+      onResize(component.id, next.width, next.height);
+    };
+
+    const handleCancel = () => {
+      cleanup();
+      setDraft(null);
+    };
+
+    cleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
+  };
+
+  const style = {
+    left: component.x,
+    top: component.y,
+    width,
+    height,
+    zIndex: isDragging ? 200 : selected ? 100 : undefined,
+    transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+  };
+
+  const { onPointerDown: dragPointerDown, ...otherListeners } = listeners ?? {};
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={`canvas-item${selected ? ' is-selected' : ''}${isDragging ? ' is-dragging' : ''}`}
+      style={style}
+      {...otherListeners}
+      {...attributes}
+      onPointerDown={(event) => {
+        dragPointerDown?.(event);
+        onSelect(component.id);
+      }}
+    >
+      <div className="canvas-item-surface">
+        <WidgetRenderer type={component.type} props={component.props} />
+      </div>
+      {selected && (
+        <>
+          <span
+            className="canvas-item-tag"
+            style={component.y < 24 ? { top: '100%', marginTop: 4 } : undefined}
+          >
+            {component.type}
+          </span>
+          <span
+            className="resize-handle"
+            title="Drag to resize"
+            onPointerDown={handleResizeStart}
+          />
+        </>
+      )}
+    </div>
+  );
+}

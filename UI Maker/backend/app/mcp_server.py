@@ -1,0 +1,429 @@
+"""Self-hosted MCP server (Streamable HTTP at /mcp) for live UI design."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import wraps
+from typing import Any
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from app.models import (
+    AddOperation,
+    ClearOperation,
+    Component,
+    DeleteOperation,
+    SetTargetOperation,
+    UpdateOperation,
+)
+from app.sessions import (
+    SessionError,
+    manager,
+    validate_target,
+    validate_widget_type,
+)
+from app.widgets import WIDGET_TYPES, build_component, get_widget_catalog
+
+MCP_INSTRUCTIONS = (
+    "You are connected to a self-hosted UI Maker live design canvas. "
+    "Typical workflow:\n"
+    "1. Call open_ui_session and share the returned live_url with the user. "
+    "The user immediately sees every change in their browser and can edit the same canvas.\n"
+    "2. Build and refine the UI with add_widget / add_widgets / update_widget / "
+    "delete_widget / set_target. Use list_widgets to inspect valid widget types, defaults, "
+    "and property names. Geometry uses a 390x844 top-left origin canvas.\n"
+    "3. When ready, call request_review(message) and then wait_for_review. "
+    "The user can keep editing live before approving or requesting changes with a comment.\n"
+    "4. If the review is rejected, apply the feedback and request review again. "
+    "If approved, call get_approved_code and write the returned files into the user's codebase. "
+    "Never treat code as final before the session status is approved at the current revision."
+)
+
+
+def _tool_errors(fn: Callable) -> Callable:
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except (SessionError, ValueError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    return wrapper
+
+
+def _tool_errors_async(fn: Callable) -> Callable:
+    @wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await fn(*args, **kwargs)
+        except (SessionError, ValueError) as exc:
+            raise ToolError(str(exc)) from exc
+
+    return wrapper
+
+
+def _session_result(view: Any, **extra: Any) -> dict[str, Any]:
+    payload = view.model_dump(mode="json")
+    payload.update(extra)
+    return payload
+
+
+def _find_component(view: Any, component_id: str) -> Component | None:
+    return next((c for c in view.components if c.id == component_id), None)
+
+
+def _build_components(view: Any, specs: list[dict[str, Any]]) -> list[Component]:
+    if not isinstance(specs, list) or not specs:
+        raise SessionError("widgets must be a non-empty list of widget specs", 422)
+    existing_ids = {component.id for component in view.components}
+    count = len(view.components)
+    built: list[Component] = []
+    for index, spec in enumerate(specs):
+        if not isinstance(spec, dict):
+            raise SessionError(f"widgets[{index}] must be an object", 422)
+        widget_type = spec.get("type") or spec.get("widget_type")
+        if not widget_type:
+            raise SessionError(f"widgets[{index}] is missing 'type'", 422)
+        validate_widget_type(str(widget_type))
+        component_id = spec.get("id") or spec.get("component_id")
+        if component_id and component_id in existing_ids:
+            raise SessionError(f"Component id {component_id!r} already exists", 409)
+        props = spec.get("props") or {}
+        if not isinstance(props, dict):
+            raise SessionError(f"widgets[{index}].props must be an object", 422)
+        component = build_component(
+            str(widget_type),
+            x=spec.get("x"),
+            y=spec.get("y"),
+            width=spec.get("width"),
+            height=spec.get("height"),
+            props=props,
+            component_id=str(component_id) if component_id else None,
+            existing_ids=existing_ids,
+            existing_count=count,
+        )
+        built.append(component)
+        existing_ids.add(component.id)
+        count += 1
+    return built
+
+
+def build_mcp_server() -> MCPServer:
+    mcp = MCPServer(
+        name="ui-maker",
+        title="UI Maker Live Design",
+        version="0.4.0",
+        instructions=MCP_INSTRUCTIONS,
+    )
+
+    @mcp.tool()
+    @_tool_errors
+    def list_widgets() -> dict[str, Any]:
+        """List widget types, defaults, editable fields, targets, icons, and canvas size."""
+        return get_widget_catalog()
+
+    @mcp.tool()
+    @_tool_errors
+    def open_ui_session(
+        session_id: str | None = None,
+        name: str | None = None,
+        target: str = "react",
+        widgets: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Create a live UI design session (or reopen an existing one by session_id).
+
+        Returns a live_url link to show the user, the session id, current revision,
+        target, components, and status. The user can watch and co-edit live in the browser.
+        Optional initial `widgets` are objects like
+        {"type": "Button", "x": 24, "y": 40, "width": 140, "height": 48,
+         "props": {"label": "Save"}}.
+        If session_id is provided, returns that existing session.
+        """
+        if session_id:
+            view = manager.get_session(session_id)
+            return _session_result(
+                view,
+                opened=True,
+                existing=True,
+                guidance=(
+                    "Share live_url with the user. Edit with add_widget/update_widget, "
+                    "then request_review and wait_for_review."
+                ),
+            )
+        validate_target(target)
+        view = manager.create_session(name=name, target=target)
+        if widgets:
+            try:
+                components = _build_components(view, widgets)
+                view = manager.apply_operations(
+                    view.id,
+                    [AddOperation(component=component) for component in components],
+                    actor="agent",
+                )
+            except Exception:
+                manager.delete_session(view.id)
+                raise
+        return _session_result(
+            view,
+            opened=True,
+            existing=False,
+            guidance=(
+                "Share live_url with the user so they can watch and edit live. "
+                "Build the UI, then call request_review and wait_for_review."
+            ),
+        )
+
+    @mcp.tool()
+    @_tool_errors
+    def list_sessions() -> dict[str, Any]:
+        """List active live design sessions with ids, names, targets, statuses, and live URLs."""
+        return {
+            "sessions": [summary.model_dump(mode="json") for summary in manager.list_sessions()]
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def get_session(session_id: str) -> dict[str, Any]:
+        """Get a live session's components, target, revision, review status, and live URL."""
+        return _session_result(manager.get_session(session_id))
+
+    @mcp.tool()
+    @_tool_errors
+    def add_widget(
+        session_id: str,
+        widget_type: str,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        props: dict[str, Any] | None = None,
+        widget_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Add one widget to a live session. Missing geometry/props use widget defaults.
+
+        Coordinates are top-left based on the 390x844 canvas. `props` merges over widget defaults.
+        Use list_widgets to see available widget_type values and property names.
+        """
+        validate_widget_type(widget_type)
+        view = manager.get_session(session_id)
+        existing_ids = {component.id for component in view.components}
+        if widget_id and widget_id in existing_ids:
+            raise SessionError(f"Component id {widget_id!r} already exists", 409)
+        if props is not None and not isinstance(props, dict):
+            raise SessionError("props must be an object", 422)
+        component = build_component(
+            widget_type,
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            props=props,
+            component_id=widget_id,
+            existing_ids=existing_ids,
+            existing_count=len(view.components),
+        )
+        updated = manager.apply_operations(
+            session_id, [AddOperation(component=component)], actor="agent"
+        )
+        created = _find_component(updated, component.id) or component
+        return {
+            "session_id": updated.id,
+            "revision": updated.revision,
+            "component": created.model_dump(mode="json"),
+            "component_count": len(updated.components),
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def add_widgets(session_id: str, widgets: list[dict[str, Any]]) -> dict[str, Any]:
+        """Add multiple widgets in one call.
+
+        Each item: {"type": ..., "x": ..., "y": ..., "width": ...,
+        "height": ..., "props": {...}}.
+        """
+        view = manager.get_session(session_id)
+        components = _build_components(view, widgets)
+        updated = manager.apply_operations(
+            session_id,
+            [AddOperation(component=component) for component in components],
+            actor="agent",
+        )
+        ids = {component.id for component in components}
+        added = [
+            component.model_dump(mode="json")
+            for component in updated.components
+            if component.id in ids
+        ]
+        return {
+            "session_id": updated.id,
+            "revision": updated.revision,
+            "components": added,
+            "component_count": len(updated.components),
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def update_widget(
+        session_id: str,
+        widget_id: str,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        props: dict[str, Any] | None = None,
+        replace_props: bool = False,
+    ) -> dict[str, Any]:
+        """Update a widget's geometry and/or props. Props merge unless replace_props is true."""
+        if props is not None and not isinstance(props, dict):
+            raise SessionError("props must be an object", 422)
+        operation = UpdateOperation(
+            id=widget_id,
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            props=props,
+            replace_props=replace_props,
+        )
+        updated = manager.apply_operations(session_id, [operation], actor="agent")
+        component = _find_component(updated, widget_id)
+        return {
+            "session_id": updated.id,
+            "revision": updated.revision,
+            "component": component.model_dump(mode="json") if component else None,
+            "component_count": len(updated.components),
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def delete_widget(session_id: str, widget_id: str) -> dict[str, Any]:
+        """Delete a widget from the live session by its component id."""
+        updated = manager.apply_operations(
+            session_id, [DeleteOperation(id=widget_id)], actor="agent"
+        )
+        return {
+            "session_id": updated.id,
+            "deleted": widget_id,
+            "revision": updated.revision,
+            "component_count": len(updated.components),
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def clear_canvas(session_id: str) -> dict[str, Any]:
+        """Remove all widgets from the live session."""
+        updated = manager.apply_operations(session_id, [ClearOperation()], actor="agent")
+        return {
+            "session_id": updated.id,
+            "revision": updated.revision,
+            "component_count": len(updated.components),
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def set_target(session_id: str, target: str) -> dict[str, Any]:
+        """Set the code generation target: kivy, react, flutter, or flet."""
+        validate_target(target)
+        updated = manager.apply_operations(
+            session_id, [SetTargetOperation(target=target)], actor="agent"  # type: ignore[arg-type]
+        )
+        return {
+            "session_id": updated.id,
+            "revision": updated.revision,
+            "target": updated.target,
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def generate_code(session_id: str, target: str | None = None) -> dict[str, Any]:
+        """Preview generated code for the current design without requesting approval."""
+        if target:
+            validate_target(target)
+        final_target, files, revision = manager.generate_session_code(session_id, target)
+        return {
+            "session_id": session_id,
+            "target": final_target,
+            "revision": revision,
+            "files": files,
+            "note": (
+                "Preview only. Use request_review + wait_for_review + "
+                "get_approved_code before writing code."
+            ),
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def request_review(session_id: str, message: str = "") -> dict[str, Any]:
+        """Ask the user to review the live design. Shows an approval banner in their browser.
+
+        The user can keep editing the live canvas before approving or requesting changes.
+        After calling this, call wait_for_review to wait for their decision.
+        """
+        view = manager.request_review(session_id, message=message, actor="agent")
+        return _session_result(
+            view,
+            next_step=(
+                "Call wait_for_review(session_id, timeout_seconds=50) "
+                "to await the user's decision."
+            ),
+        )
+
+    @mcp.tool()
+    @_tool_errors_async
+    async def wait_for_review(session_id: str, timeout_seconds: float = 50.0) -> dict[str, Any]:
+        """Wait for the user to approve or request changes on a pending review.
+
+        Polls until the session becomes approved/rejected or timeout_seconds (0-120, default 50)
+        elapses. Returns status approved, rejected, or pending_review.
+        If pending_review, call wait_for_review again. If rejected, read review_comment, update
+        the widgets, then call request_review again. If approved, call get_approved_code.
+        """
+        bounded_timeout = min(max(float(timeout_seconds), 0.0), 120.0)
+        view = await manager.wait_for_review(
+            session_id, timeout_seconds=bounded_timeout
+        )
+        if view.status == "approved":
+            next_step = (
+                "User approved. Call get_approved_code to fetch the final files and write them "
+                "to the user's codebase."
+            )
+        elif view.status == "rejected":
+            next_step = (
+                "User requested changes. Address review_comment with update_widget/add_widget/"
+                "delete_widget, then call request_review again."
+            )
+        else:
+            next_step = (
+                "User has not decided yet. Call wait_for_review again to keep waiting."
+            )
+        return _session_result(
+            view,
+            timed_out=view.status == "pending_review",
+            next_step=next_step,
+        )
+
+    @mcp.tool()
+    @_tool_errors
+    def get_approved_code(session_id: str) -> dict[str, Any]:
+        """Return approved files for a session. Fails unless the user approved this revision."""
+        return manager.get_approved_code(session_id)
+
+    return mcp
+
+
+mcp = build_mcp_server()
+
+__all__ = ["MCP_INSTRUCTIONS", "build_mcp_server", "mcp", "WIDGET_TYPES"]
