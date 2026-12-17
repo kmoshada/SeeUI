@@ -1,6 +1,6 @@
 # UI Maker
 
-A web-based visual UI builder. Drag widgets onto a phone-sized canvas, edit
+A web-based visual UI builder. Drag widgets onto a configurable canvas, edit
 their content, style, and layout, then export the same design as source code
 for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**.
 
@@ -8,8 +8,11 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
 
 ## Features
 
-- **Visual editor** — freeform 390 × 844 phone canvas with drag-and-drop from
-  the toolbox, drag-to-move, corner resize handles, and selection.
+- **Visual editor** — freeform canvas with drag-and-drop from the toolbox,
+  drag-to-move, corner resize handles, and selection.
+- **Any canvas size** — set custom width and height from 100 to 10000 px using
+  the canvas size bar (with mobile, tablet, desktop, and widescreen presets);
+  widgets are clamped to the new bounds and generated code matches the size.
 - **15 widgets** — Button, TextField, Label, Rectangle, Switch, Checkbox,
   Slider, ProgressBar, Image, Card, FloatingActionButton, Avatar, Divider,
   Icon, and Dropdown.
@@ -187,10 +190,14 @@ npm test -- --watchAll=false
 3. **Edit properties** — the right panel edits widget-specific content and
    style, plus X/Y/width/height. Use the Arrange buttons for z-order,
    duplicate, and delete.
-4. **Pick a target** — Kivy, React, Flutter, or Flet in the toolbar.
-5. **Generate** — click **Generate \<target>**; the Code tab opens with the file
-   tabs, Copy, and Download. Changing the design afterwards marks the code as
-   stale with a **Regenerate** button.
+4. **Resize the canvas** — enter any width/height from 100 to 10000 px in the
+   canvas size bar and click **Apply**, or choose a preset (mobile portrait,
+   mobile landscape, tablet, desktop, widescreen). Widgets outside the new
+   bounds are clamped automatically.
+5. **Pick a target** — Kivy, React, Flutter, or Flet in the toolbar.
+6. **Generate** — click **Generate \<target>**; the Code tab opens with the file
+   tabs, Copy, and Download. Changing the design or canvas size afterwards
+   marks the code as stale with a **Regenerate** button.
 
 ### Live MCP sessions (self-hosted)
 
@@ -219,9 +226,11 @@ claude mcp add --transport http ui-maker http://localhost:8000/mcp \
 
 Live workflow:
 
-1. The agent calls `open_ui_session` (optionally with `name`, `target`, and
-   initial `widgets`) and gets back a `live_url` such as
-   `http://localhost:3000/?session=<id>`.
+1. The agent calls `open_ui_session` (optionally with `name`, `target`,
+   `canvas_width`, `canvas_height`, and initial `widgets`) and gets back a
+   `live_url` such as `http://localhost:3000/?session=<id>`. The canvas
+   defaults to 390 × 844 and can be resized later from the browser or with
+   `set_canvas`.
 2. Open that link. Every agent edit streams into the browser canvas in real
    time, and your own edits (drag, resize, properties, add/delete, target
    changes) stream back to the same session. Undo/redo is local-only when a
@@ -242,13 +251,14 @@ MCP tools:
 
 | Tool | Purpose |
 | --- | --- |
-| `list_widgets` | Widget catalog: types, defaults, editable fields, targets, icons, canvas size |
+| `list_widgets` | Widget catalog: types, defaults, editable fields, targets, icons, canvas defaults/limits/presets |
 | `open_ui_session` | Create a session (or reopen by `session_id`); returns `live_url` |
 | `list_sessions` / `get_session` | Discover sessions and inspect full live state |
 | `add_widget` / `add_widgets` | Add widgets with defaults merged and geometry clamped |
 | `update_widget` | Move/resize and merge props (or `replace_props`) |
 | `delete_widget` / `clear_canvas` | Remove one widget or all widgets |
 | `set_target` | Switch code target: `kivy`, `react`, `flutter`, or `flet` |
+| `set_canvas` | Resize the canvas (`width` and/or `height`, 100–10000 px) and clamp widgets |
 | `generate_code` | Preview generated files without recording approval |
 | `request_review` | Mark the session `pending_review` and show the approve banner |
 | `wait_for_review` | Wait up to 120 s for `approved` / `rejected` (or timeout) |
@@ -288,7 +298,7 @@ Notes:
   and reloaded on backend restart.
 - Frontend/backend REST contract: `POST /api/sessions/{id}/operations` accepts
   a batch of operations (`add`, `update`, `delete`, `duplicate`, `reorder`,
-  `replace_all`, `clear`, `set_target`, `set_name`) and broadcasts full session
+  `replace_all`, `clear`, `set_target`, `set_name`, `set_canvas`) and broadcasts full session
   snapshots with monotonically increasing `revision`; `GET /api/widgets` serves
   the shared catalog; `GET /api/sessions/{id}/review/wait?timeout=30` polls a
   review decision; `WS /ws/sessions/{id}` streams snapshots, operations,
@@ -343,6 +353,8 @@ Request body:
 ```json
 {
   "target": "flet",
+  "canvas_width": 390,
+  "canvas_height": 844,
   "components": [
     {
       "id": "c1",
@@ -361,7 +373,8 @@ Request body:
 - Component `type` is one of `Button`, `TextField`, `Label`, `Rectangle`,
   `Switch`, `Checkbox`, `Slider`, `ProgressBar`, `Image`, `Card`,
   `FloatingActionButton`, `Avatar`, `Divider`, `Icon`, `Dropdown`.
-- Geometry is clamped to the 390 × 844 canvas.
+- `canvas_width` and `canvas_height` are optional (default 390 × 844, range
+  100–10000). Geometry is clamped to the supplied canvas size.
 
 Response:
 
@@ -392,21 +405,22 @@ The frontend does not call these endpoints yet.
   `Spinner`, and a custom `Rectangle` widget. Run with
   `pip install kivy kivymd` then `python main.py`. Canvas X/Y is top-left
   based; the generator converts Y to Kivy's bottom-left origin and sets
-  `Window.size` to 390 × 844.
+  `Window.size` to the design canvas width and height.
 - **React** (`App.jsx`) — a self-contained React component using inline styles,
-  inline SVG icons, and absolute positioning inside a 390 × 844 container.
-  Paste it into a React project as `src/App.jsx`.
+  inline SVG icons, and absolute positioning inside a container sized to the
+  design canvas. Paste it into a React project as `src/App.jsx`.
 - **Flutter** (`main.dart`) — a self-contained `MaterialApp` with a `Stack` of
   `Positioned` widgets (`ElevatedButton`, `TextField`, `Switch`, `Checkbox`,
   `Slider`, `LinearProgressIndicator`, `Image.network`, `Card`, `Center`,
   `Icon`, `DropdownButton`, and more). Run with `flutter run`.
-- **Flet** (`main.py`) — a Python Flet 1.x app with a `390 × 844` `ft.Stack`
-  containing positioned `ft.Button`, `ft.TextField`, `ft.Switch`,
+- **Flet** (`main.py`) — a Python Flet 1.x app with an `ft.Stack` sized to the
+  design canvas containing positioned `ft.Button`, `ft.TextField`, `ft.Switch`,
   `ft.Checkbox`, `ft.Slider`, `ft.ProgressBar`, `ft.Image`, `ft.Card`,
   `ft.FloatingActionButton`, `ft.CircleAvatar`, `ft.Divider`, `ft.Icon`, and
   `ft.Dropdown` controls. Run with `pip install flet` then `python main.py`.
 
-All targets use the same 390 × 844 canvas coordinates. Invalid colors fall back
+All targets use the same top-left canvas coordinates and the session's canvas
+width/height. Invalid colors fall back
 to safe defaults, numeric props are clamped/sanitized, dropdown options are
 deduplicated, and text is escaped for each target language.
 

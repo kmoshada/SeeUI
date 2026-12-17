@@ -1,5 +1,9 @@
 import { useRef, useState } from 'react';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, MIN_SIZE } from '../lib/constants';
+import {
+  DEFAULT_CANVAS_HEIGHT,
+  DEFAULT_CANVAS_WIDTH,
+  MIN_SIZE,
+} from '../lib/constants';
 import { ICON_NAMES } from '../lib/icons';
 import { formatDisplayNumber, toColorInput } from '../lib/utils';
 
@@ -405,6 +409,8 @@ export function PropertiesPanel({
   onDelete,
   onBringForward,
   onSendBackward,
+  canvasWidth = DEFAULT_CANVAS_WIDTH,
+  canvasHeight = DEFAULT_CANVAS_HEIGHT,
 }) {
   if (!component) {
     return (
@@ -481,7 +487,7 @@ export function PropertiesPanel({
             <NumberInput
               value={component.x}
               min={0}
-              max={CANVAS_WIDTH - component.width}
+              max={Math.max(0, canvasWidth - component.width)}
               onChange={setGeometry('x')}
             />
           </Field>
@@ -489,7 +495,7 @@ export function PropertiesPanel({
             <NumberInput
               value={component.y}
               min={0}
-              max={CANVAS_HEIGHT - component.height}
+              max={Math.max(0, canvasHeight - component.height)}
               onChange={setGeometry('y')}
             />
           </Field>
@@ -497,7 +503,7 @@ export function PropertiesPanel({
             <NumberInput
               value={component.width}
               min={MIN_SIZE}
-              max={CANVAS_WIDTH - component.x}
+              max={Math.max(MIN_SIZE, canvasWidth - component.x)}
               onChange={setGeometry('width')}
             />
           </Field>
@@ -505,7 +511,7 @@ export function PropertiesPanel({
             <NumberInput
               value={component.height}
               min={MIN_SIZE}
-              max={CANVAS_HEIGHT - component.y}
+              max={Math.max(MIN_SIZE, canvasHeight - component.y)}
               onChange={setGeometry('height')}
             />
           </Field>

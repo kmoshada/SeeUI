@@ -1,6 +1,11 @@
 import { useCallback, useReducer } from 'react';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, MIN_SIZE } from '../lib/constants';
-import { clamp, newId } from '../lib/utils';
+import {
+  DEFAULT_CANVAS_HEIGHT,
+  DEFAULT_CANVAS_WIDTH,
+  clampCanvasDimension,
+  clampComponentGeometry,
+} from '../lib/constants';
+import { newId } from '../lib/utils';
 
 const HISTORY_LIMIT = 60;
 const COALESCE_MS = 600;
@@ -9,6 +14,8 @@ const COALESCED_ACTIONS = new Set(['updateProps', 'updateGeometry']);
 const initialState = {
   past: [],
   components: [],
+  canvasWidth: DEFAULT_CANVAS_WIDTH,
+  canvasHeight: DEFAULT_CANVAS_HEIGHT,
   future: [],
   lastAction: null,
   lastAt: 0,
@@ -20,19 +27,27 @@ function sameComponents(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function clampGeometry(component) {
-  const width = clamp(component.width, MIN_SIZE, CANVAS_WIDTH);
-  const height = clamp(component.height, MIN_SIZE, CANVAS_HEIGHT);
+function snapshotOf(state) {
   return {
-    ...component,
-    width,
-    height,
-    x: clamp(component.x, 0, CANVAS_WIDTH - width),
-    y: clamp(component.y, 0, CANVAS_HEIGHT - height),
+    components: state.components,
+    canvasWidth: state.canvasWidth,
+    canvasHeight: state.canvasHeight,
   };
 }
 
-function commit(state, components, actionType) {
+function sameSnapshot(a, b) {
+  return (
+    a.canvasWidth === b.canvasWidth &&
+    a.canvasHeight === b.canvasHeight &&
+    sameComponents(a.components, b.components)
+  );
+}
+
+function clampGeometry(component, canvasWidth, canvasHeight) {
+  return clampComponentGeometry(component, canvasWidth, canvasHeight);
+}
+
+function commit(state, next, actionType) {
   const now = Date.now();
   const coalesce =
     COALESCED_ACTIONS.has(actionType) &&
@@ -42,17 +57,33 @@ function commit(state, components, actionType) {
   return {
     past: coalesce
       ? state.past
-      : [...state.past.slice(-(HISTORY_LIMIT - 1)), state.components],
-    components,
+      : [...state.past.slice(-(HISTORY_LIMIT - 1)), snapshotOf(state)],
+    components: next.components,
+    canvasWidth: next.canvasWidth,
+    canvasHeight: next.canvasHeight,
     future: [],
     lastAction: actionType,
     lastAt: now,
   };
 }
 
-function updateById(components, id, updater) {
+function commitComponents(state, components, actionType) {
+  return commit(
+    state,
+    {
+      components,
+      canvasWidth: state.canvasWidth,
+      canvasHeight: state.canvasHeight,
+    },
+    actionType
+  );
+}
+
+function updateById(components, id, updater, canvasWidth, canvasHeight) {
   return components.map((component) =>
-    component.id === id ? clampGeometry(updater(component)) : component
+    component.id === id
+      ? clampGeometry(updater(component), canvasWidth, canvasHeight)
+      : component
   );
 }
 
@@ -65,53 +96,77 @@ function reorder(state, id, direction) {
   const next = [...state.components];
   const [moved] = next.splice(index, 1);
   next.splice(targetIndex, 0, moved);
-  return commit(state, next, direction > 0 ? 'bringForward' : 'sendBackward');
+  return commitComponents(state, next, direction > 0 ? 'bringForward' : 'sendBackward');
 }
 
 function reducer(state, action) {
   switch (action.type) {
     case 'add':
-      return commit(state, [...state.components, clampGeometry(action.component)], 'add');
+      return commitComponents(
+        state,
+        [
+          ...state.components,
+          clampGeometry(action.component, state.canvasWidth, state.canvasHeight),
+        ],
+        'add'
+      );
 
     case 'move':
-      return commit(
+      return commitComponents(
         state,
-        updateById(state.components, action.id, (component) => ({
-          ...component,
-          x: action.x,
-          y: action.y,
-        })),
+        updateById(
+          state.components,
+          action.id,
+          (component) => ({ ...component, x: action.x, y: action.y }),
+          state.canvasWidth,
+          state.canvasHeight
+        ),
         'move'
       );
 
     case 'resize':
-      return commit(
+      return commitComponents(
         state,
-        updateById(state.components, action.id, (component) => ({
-          ...component,
-          width: action.width,
-          height: action.height,
-        })),
+        updateById(
+          state.components,
+          action.id,
+          (component) => ({
+            ...component,
+            width: action.width,
+            height: action.height,
+          }),
+          state.canvasWidth,
+          state.canvasHeight
+        ),
         'resize'
       );
 
     case 'updateProps':
-      return commit(
+      return commitComponents(
         state,
-        updateById(state.components, action.id, (component) => ({
-          ...component,
-          props: { ...component.props, ...action.patch },
-        })),
+        updateById(
+          state.components,
+          action.id,
+          (component) => ({
+            ...component,
+            props: { ...component.props, ...action.patch },
+          }),
+          state.canvasWidth,
+          state.canvasHeight
+        ),
         'updateProps'
       );
 
     case 'updateGeometry':
-      return commit(
+      return commitComponents(
         state,
-        updateById(state.components, action.id, (component) => ({
-          ...component,
-          ...action.patch,
-        })),
+        updateById(
+          state.components,
+          action.id,
+          (component) => ({ ...component, ...action.patch }),
+          state.canvasWidth,
+          state.canvasHeight
+        ),
         'updateGeometry'
       );
 
@@ -119,7 +174,7 @@ function reducer(state, action) {
       if (!state.components.some((component) => component.id === action.id)) {
         return state;
       }
-      return commit(
+      return commitComponents(
         state,
         state.components.filter((component) => component.id !== action.id),
         'delete'
@@ -129,16 +184,20 @@ function reducer(state, action) {
       const index = state.components.findIndex((component) => component.id === action.id);
       if (index === -1) return state;
       const original = state.components[index];
-      const copy = clampGeometry({
-        ...original,
-        id: action.newId,
-        x: original.x + 20,
-        y: original.y + 20,
-        props: { ...original.props },
-      });
+      const copy = clampGeometry(
+        {
+          ...original,
+          id: action.newId,
+          x: original.x + 20,
+          y: original.y + 20,
+          props: { ...original.props },
+        },
+        state.canvasWidth,
+        state.canvasHeight
+      );
       const next = [...state.components];
       next.splice(index + 1, 0, copy);
-      return commit(state, next, 'duplicate');
+      return commitComponents(state, next, 'duplicate');
     }
 
     case 'bringForward':
@@ -149,28 +208,55 @@ function reducer(state, action) {
 
     case 'clear':
       if (!state.components.length) return state;
-      return commit(state, [], 'clear');
+      return commitComponents(state, [], 'clear');
+
+    case 'setCanvas': {
+      const canvasWidth = clampCanvasDimension(action.width, state.canvasWidth);
+      const canvasHeight = clampCanvasDimension(action.height, state.canvasHeight);
+      if (canvasWidth === state.canvasWidth && canvasHeight === state.canvasHeight) {
+        return state;
+      }
+      const components = state.components.map((component) =>
+        clampGeometry(component, canvasWidth, canvasHeight)
+      );
+      return commit(state, { components, canvasWidth, canvasHeight }, 'setCanvas');
+    }
 
     case 'undo': {
       if (!state.past.length) return state;
       const previous = state.past[state.past.length - 1];
       return {
         past: state.past.slice(0, -1),
-        components: previous,
-        future: [state.components, ...state.future],
+        components: previous.components,
+        canvasWidth: previous.canvasWidth,
+        canvasHeight: previous.canvasHeight,
+        future: [snapshotOf(state), ...state.future],
         lastAction: null,
         lastAt: 0,
       };
     }
 
     case 'sync': {
-      const next = action.components.map(clampGeometry);
-      if (sameComponents(next, state.components)) {
+      const canvasWidth = clampCanvasDimension(
+        action.canvasWidth,
+        DEFAULT_CANVAS_WIDTH
+      );
+      const canvasHeight = clampCanvasDimension(
+        action.canvasHeight,
+        DEFAULT_CANVAS_HEIGHT
+      );
+      const components = action.components.map((component) =>
+        clampGeometry(component, canvasWidth, canvasHeight)
+      );
+      const next = { components, canvasWidth, canvasHeight };
+      if (sameSnapshot(snapshotOf(state), next)) {
         return state;
       }
       return {
         past: [],
-        components: next,
+        components,
+        canvasWidth,
+        canvasHeight,
         future: [],
         lastAction: null,
         lastAt: 0,
@@ -181,8 +267,10 @@ function reducer(state, action) {
       if (!state.future.length) return state;
       const [next, ...rest] = state.future;
       return {
-        past: [...state.past, state.components],
-        components: next,
+        past: [...state.past, snapshotOf(state)],
+        components: next.components,
+        canvasWidth: next.canvasWidth,
+        canvasHeight: next.canvasHeight,
         future: rest,
         lastAction: null,
         lastAt: 0,
@@ -221,8 +309,8 @@ export function useDocumentHistory() {
     dispatch({ type: 'delete', id });
   }, []);
 
-  const syncComponents = useCallback((components) => {
-    dispatch({ type: 'sync', components });
+  const syncDocument = useCallback((document) => {
+    dispatch({ type: 'sync', ...document });
   }, []);
 
   const duplicateComponent = useCallback((id, explicitId) => {
@@ -243,6 +331,10 @@ export function useDocumentHistory() {
     dispatch({ type: 'clear' });
   }, []);
 
+  const setCanvasSize = useCallback((width, height) => {
+    dispatch({ type: 'setCanvas', width, height });
+  }, []);
+
   const undo = useCallback(() => {
     dispatch({ type: 'undo' });
   }, []);
@@ -253,6 +345,8 @@ export function useDocumentHistory() {
 
   return {
     components: state.components,
+    canvasWidth: state.canvasWidth,
+    canvasHeight: state.canvasHeight,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
     addComponent,
@@ -265,8 +359,9 @@ export function useDocumentHistory() {
     bringForward,
     sendBackward,
     clear,
+    setCanvasSize,
     undo,
     redo,
-    syncComponents,
+    syncDocument,
   };
 }

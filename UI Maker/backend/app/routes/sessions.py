@@ -20,6 +20,8 @@ def create_session(payload: SessionCreate) -> SessionView:
     return manager.create_session(
         name=payload.name,
         target=payload.target,
+        canvas_width=payload.canvas_width,
+        canvas_height=payload.canvas_height,
         components=payload.components,
     )
 

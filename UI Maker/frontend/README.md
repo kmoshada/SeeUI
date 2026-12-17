@@ -1,8 +1,8 @@
 # UI Maker frontend
 
 React editor for the UI Maker visual app builder. Drag widgets onto a
-390 × 844 phone canvas, edit their properties, and generate code for **Kivy**,
-**React**, **Flutter**, or **Flet**.
+configurable canvas (default 390 × 844), edit their properties, and generate
+code for **Kivy**, **React**, **Flutter**, or **Flet**.
 
 ## Features
 
@@ -12,6 +12,9 @@ React editor for the UI Maker visual app builder. Drag widgets onto a
   the canvas (or press `+` to add at the center).
 - **Freeform canvas** — drag to move, corner handle to resize, snap-free absolute
   positioning shared by every code target.
+- **Any canvas size** — set width/height from 100 to 10000 px in the canvas
+  size bar and click **Apply**, or pick a preset (mobile portrait/landscape,
+  tablet, desktop, widescreen). Widgets and generated code follow the size.
 - **Properties panel** — per-widget content and style fields (labels, colors,
   font size, corner radius, slider ranges, progress values, card copy/elevation,
   image URL/fit, icon picker, comma-separated dropdown options), plus X/Y,

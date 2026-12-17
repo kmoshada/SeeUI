@@ -9,11 +9,17 @@ from typing import Any
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from app.constants import (
+    DEFAULT_CANVAS_HEIGHT,
+    DEFAULT_CANVAS_WIDTH,
+    validate_canvas_size,
+)
 from app.models import (
     AddOperation,
     ClearOperation,
     Component,
     DeleteOperation,
+    SetCanvasOperation,
     SetTargetOperation,
     UpdateOperation,
 )
@@ -31,8 +37,10 @@ MCP_INSTRUCTIONS = (
     "1. Call open_ui_session and share the returned live_url with the user. "
     "The user immediately sees every change in their browser and can edit the same canvas.\n"
     "2. Build and refine the UI with add_widget / add_widgets / update_widget / "
-    "delete_widget / set_target. Use list_widgets to inspect valid widget types, defaults, "
-    "and property names. Geometry uses a 390x844 top-left origin canvas.\n"
+    "delete_widget / set_target / set_canvas. Use list_widgets to inspect valid widget types, "
+    "defaults, and property names. The canvas defaults to 390x844 but can be any size "
+    "from 100 to 10000 px using set_canvas(session_id, width, height); geometry uses a "
+    "top-left origin and is clamped to the current canvas.\n"
     "3. When ready, call request_review(message) and then wait_for_review. "
     "The user can keep editing live before approving or requesting changes with a comment.\n"
     "4. If the review is rejected, apply the feedback and request review again. "
@@ -102,6 +110,8 @@ def _build_components(view: Any, specs: list[dict[str, Any]]) -> list[Component]
             component_id=str(component_id) if component_id else None,
             existing_ids=existing_ids,
             existing_count=count,
+            canvas_width=view.canvas_width,
+            canvas_height=view.canvas_height,
         )
         built.append(component)
         existing_ids.add(component.id)
@@ -120,7 +130,7 @@ def build_mcp_server() -> MCPServer:
     @mcp.tool()
     @_tool_errors
     def list_widgets() -> dict[str, Any]:
-        """List widget types, defaults, editable fields, targets, icons, and canvas size."""
+        """List widget types, defaults, editable fields, targets, icons, and canvas limits."""
         return get_widget_catalog()
 
     @mcp.tool()
@@ -129,13 +139,16 @@ def build_mcp_server() -> MCPServer:
         session_id: str | None = None,
         name: str | None = None,
         target: str = "react",
+        canvas_width: float | None = None,
+        canvas_height: float | None = None,
         widgets: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Create a live UI design session (or reopen an existing one by session_id).
 
         Returns a live_url link to show the user, the session id, current revision,
-        target, components, and status. The user can watch and co-edit live in the browser.
-        Optional initial `widgets` are objects like
+        target, canvas size, components, and status. The user can watch and co-edit
+        live in the browser. `canvas_width` and `canvas_height` default to 390x844 and
+        accept any size from 100 to 10000 px. Optional initial `widgets` are objects like
         {"type": "Button", "x": 24, "y": 40, "width": 140, "height": 48,
          "props": {"label": "Save"}}.
         If session_id is provided, returns that existing session.
@@ -152,7 +165,16 @@ def build_mcp_server() -> MCPServer:
                 ),
             )
         validate_target(target)
-        view = manager.create_session(name=name, target=target)
+        view = manager.create_session(
+            name=name,
+            target=target,
+            canvas_width=(
+                DEFAULT_CANVAS_WIDTH if canvas_width is None else canvas_width
+            ),
+            canvas_height=(
+                DEFAULT_CANVAS_HEIGHT if canvas_height is None else canvas_height
+            ),
+        )
         if widgets:
             try:
                 components = _build_components(view, widgets)
@@ -185,7 +207,7 @@ def build_mcp_server() -> MCPServer:
     @mcp.tool()
     @_tool_errors
     def get_session(session_id: str) -> dict[str, Any]:
-        """Get a live session's components, target, revision, review status, and live URL."""
+        """Get a live session's canvas size, components, target, revision, status, and URL."""
         return _session_result(manager.get_session(session_id))
 
     @mcp.tool()
@@ -202,8 +224,9 @@ def build_mcp_server() -> MCPServer:
     ) -> dict[str, Any]:
         """Add one widget to a live session. Missing geometry/props use widget defaults.
 
-        Coordinates are top-left based on the 390x844 canvas. `props` merges over widget defaults.
-        Use list_widgets to see available widget_type values and property names.
+        Coordinates are top-left based on the session canvas (default 390x844; use set_canvas
+        to change it). `props` merges over widget defaults. Use list_widgets to see available
+        widget_type values and property names.
         """
         validate_widget_type(widget_type)
         view = manager.get_session(session_id)
@@ -222,6 +245,8 @@ def build_mcp_server() -> MCPServer:
             component_id=widget_id,
             existing_ids=existing_ids,
             existing_count=len(view.components),
+            canvas_width=view.canvas_width,
+            canvas_height=view.canvas_height,
         )
         updated = manager.apply_operations(
             session_id, [AddOperation(component=component)], actor="agent"
@@ -342,6 +367,43 @@ def build_mcp_server() -> MCPServer:
             "session_id": updated.id,
             "revision": updated.revision,
             "target": updated.target,
+            "status": updated.status,
+            "live_url": updated.live_url,
+        }
+
+    @mcp.tool()
+    @_tool_errors
+    def set_canvas(
+        session_id: str,
+        width: float | None = None,
+        height: float | None = None,
+    ) -> dict[str, Any]:
+        """Resize the live design canvas to any width/height between 100 and 10000 px.
+
+        Provide width, height, or both; omitted dimensions keep their current value.
+        Existing widgets are clamped to fit the new canvas. Generated code uses the new size.
+        """
+        if width is None and height is None:
+            raise SessionError("width and/or height is required", 422)
+        current = manager.get_session(session_id)
+        try:
+            validate_canvas_size(
+                current.canvas_width if width is None else width,
+                current.canvas_height if height is None else height,
+            )
+        except ValueError as exc:
+            raise SessionError(str(exc), 422) from exc
+        updated = manager.apply_operations(
+            session_id,
+            [SetCanvasOperation(width=width, height=height)],
+            actor="agent",
+        )
+        return {
+            "session_id": updated.id,
+            "revision": updated.revision,
+            "canvas_width": updated.canvas_width,
+            "canvas_height": updated.canvas_height,
+            "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
         }

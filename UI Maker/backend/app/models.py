@@ -3,6 +3,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.constants import (
+    DEFAULT_CANVAS_HEIGHT,
+    DEFAULT_CANVAS_WIDTH,
+    MAX_CANVAS_SIZE,
+    MIN_CANVAS_SIZE,
+)
+
 ComponentType = Literal[
     "Button",
     "TextField",
@@ -22,6 +29,10 @@ ComponentType = Literal[
 ]
 Target = Literal["kivy", "react", "flutter", "flet"]
 SessionStatus = Literal["draft", "pending_review", "approved", "rejected"]
+CanvasDimension = Annotated[
+    float,
+    Field(ge=MIN_CANVAS_SIZE, le=MAX_CANVAS_SIZE, allow_inf_nan=False),
+]
 
 
 class Component(BaseModel):
@@ -43,6 +54,8 @@ class Component(BaseModel):
 class GenerateRequest(BaseModel):
     target: Target
     components: list[Component] = Field(default_factory=list)
+    canvas_width: CanvasDimension = DEFAULT_CANVAS_WIDTH
+    canvas_height: CanvasDimension = DEFAULT_CANVAS_HEIGHT
 
 
 class GenerateResponse(BaseModel):
@@ -63,6 +76,8 @@ class SessionState(BaseModel):
     id: str
     name: str = "Untitled design"
     target: Target = "react"
+    canvas_width: CanvasDimension = DEFAULT_CANVAS_WIDTH
+    canvas_height: CanvasDimension = DEFAULT_CANVAS_HEIGHT
     components: list[Component] = Field(default_factory=list)
     revision: int = 1
     status: SessionStatus = "draft"
@@ -84,6 +99,8 @@ class SessionSummary(BaseModel):
     id: str
     name: str
     target: Target
+    canvas_width: float
+    canvas_height: float
     revision: int
     status: SessionStatus
     component_count: int
@@ -94,6 +111,8 @@ class SessionSummary(BaseModel):
 class SessionCreate(BaseModel):
     name: str | None = None
     target: Target = "react"
+    canvas_width: CanvasDimension = DEFAULT_CANVAS_WIDTH
+    canvas_height: CanvasDimension = DEFAULT_CANVAS_HEIGHT
     components: list[Component] = Field(default_factory=list)
 
 
@@ -149,6 +168,12 @@ class SetNameOperation(BaseModel):
     name: str
 
 
+class SetCanvasOperation(BaseModel):
+    op: Literal["set_canvas"] = "set_canvas"
+    width: CanvasDimension | None = None
+    height: CanvasDimension | None = None
+
+
 SessionOperation = Annotated[
     AddOperation
     | UpdateOperation
@@ -158,7 +183,8 @@ SessionOperation = Annotated[
     | ReplaceAllOperation
     | ClearOperation
     | SetTargetOperation
-    | SetNameOperation,
+    | SetNameOperation
+    | SetCanvasOperation,
     Field(discriminator="op"),
 ]
 

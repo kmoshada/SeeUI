@@ -57,7 +57,16 @@ def test_widget_catalog():
     response = client.get("/api/widgets")
     assert response.status_code == 200
     data = response.json()
-    assert data["canvas"] == {"width": 390, "height": 844, "min_size": 24}
+    canvas = data["canvas"]
+    assert canvas["width"] == 390
+    assert canvas["height"] == 844
+    assert canvas["min_size"] == 24
+    assert canvas["min_canvas_size"] == 100
+    assert canvas["max_canvas_size"] == 10000
+    assert any(
+        preset["id"] == "desktop" and preset["width"] == 1440
+        for preset in canvas["presets"]
+    )
     assert data["widget_types"] == list(WIDGET_SPECS)
     assert len(data["widget_types"]) == 15
     assert [target["id"] for target in data["targets"]] == [
@@ -77,6 +86,8 @@ def test_session_crud_and_batch_operations():
     assert created["name"] == "Demo"
     assert created["status"] == "draft"
     assert created["revision"] == 1
+    assert created["canvas_width"] == 390
+    assert created["canvas_height"] == 844
     assert created["components"] == []
     assert created["live_url"] == f"http://editor.test/?session={session_id}"
 
@@ -84,6 +95,8 @@ def test_session_crud_and_batch_operations():
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [session_id]
     assert listed.json()[0]["component_count"] == 0
+    assert listed.json()[0]["canvas_width"] == 390
+    assert listed.json()[0]["canvas_height"] == 844
 
     response = client.post(
         f"/api/sessions/{session_id}/operations",
@@ -237,6 +250,26 @@ def test_session_operation_errors():
         "/api/sessions", json={"name": "Bad", "target": "swift"}
     )
     assert bad_target.status_code == 422
+
+    bad_canvas = client.post(
+        "/api/sessions",
+        json={"name": "Bad", "canvas_width": 50, "canvas_height": 900},
+    )
+    assert bad_canvas.status_code == 422
+    too_wide = client.post(
+        "/api/sessions",
+        json={"name": "Bad", "canvas_width": 10001, "canvas_height": 900},
+    )
+    assert too_wide.status_code == 422
+
+    assert client.post(
+        f"/api/sessions/{session_id}/operations",
+        json={"operations": [{"op": "set_canvas", "width": 99}]},
+    ).status_code == 422
+    assert client.post(
+        f"/api/sessions/{session_id}/operations",
+        json={"operations": [{"op": "set_canvas"}]},
+    ).status_code == 422
 
     empty_batch = client.post(
         f"/api/sessions/{session_id}/operations", json={"operations": []}
@@ -428,6 +461,111 @@ def test_websocket_missing_session_closes_with_4404():
     assert excinfo.value.code == 4404
 
 
+def test_custom_canvas_sizes_clamp_widgets_and_invalidate_approval():
+    created = make_session(
+        name="Desktop",
+        target="react",
+        canvas_width=1280,
+        canvas_height=720,
+    )
+    session_id = created["id"]
+    assert created["canvas_width"] == 1280
+    assert created["canvas_height"] == 720
+
+    response = client.post(
+        f"/api/sessions/{session_id}/operations",
+        json={
+            "operations": [
+                {
+                    "op": "add",
+                    "component": {
+                        "id": "wide",
+                        "type": "Rectangle",
+                        "x": 1200,
+                        "y": 650,
+                        "width": 200,
+                        "height": 150,
+                        "props": {"background": "#123456"},
+                    },
+                },
+                {
+                    "op": "add",
+                    "component": {
+                        "id": "button",
+                        "type": "Button",
+                        "props": {"label": "Desktop CTA"},
+                    },
+                },
+            ]
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    wide = data["components"][0]
+    assert (wide["x"], wide["y"], wide["width"], wide["height"]) == (1080, 570, 200, 150)
+    button = data["components"][1]
+    assert button["x"] + button["width"] <= 1280
+    assert button["y"] + button["height"] <= 720
+
+    # Preview generation uses the session canvas dimensions.
+    generated = client.post(f"/api/sessions/{session_id}/generate", json={})
+    assert generated.status_code == 200
+    code = generated.json()["files"]["App.jsx"]
+    assert "const CANVAS_WIDTH = 1280;" in code
+    assert "const CANVAS_HEIGHT = 720;" in code
+
+    # Partial canvas updates keep the other dimension and clamp widgets.
+    resized = client.post(
+        f"/api/sessions/{session_id}/operations",
+        json={
+            "operations": [
+                {"op": "set_canvas", "width": 320, "height": 480},
+                {"op": "set_target", "target": "flutter"},
+            ]
+        },
+    )
+    assert resized.status_code == 200
+    resized_data = resized.json()
+    assert resized_data["canvas_width"] == 320
+    assert resized_data["canvas_height"] == 480
+    assert resized_data["revision"] == data["revision"] + 1
+    wide = resized_data["components"][0]
+    assert wide["width"] <= 320 and wide["height"] <= 480
+    assert wide["x"] + wide["width"] <= 320
+    assert wide["y"] + wide["height"] <= 480
+    assert resized_data["components"][1]["x"] + resized_data["components"][1]["width"] <= 320
+
+    # Approve at custom size, then confirm a canvas-only edit invalidates approval.
+    assert client.post(
+        f"/api/sessions/{session_id}/review/request", json={"message": "Check desktop"}
+    ).status_code == 200
+    approved = client.post(
+        f"/api/sessions/{session_id}/review/approve", json={"comment": "ok"}
+    )
+    assert approved.status_code == 200
+    assert "const double canvasWidth = 320;" in approved.json()["approved_files"]["main.dart"]
+    assert "const double canvasHeight = 480;" in approved.json()["approved_files"]["main.dart"]
+
+    resized_after_approval = client.post(
+        f"/api/sessions/{session_id}/operations",
+        json={"operations": [{"op": "set_canvas", "height": 600}]},
+    )
+    assert resized_after_approval.status_code == 200
+    assert resized_after_approval.json()["status"] == "draft"
+    assert resized_after_approval.json()["approved_files"] is None
+    assert resized_after_approval.json()["canvas_width"] == 320
+    assert resized_after_approval.json()["canvas_height"] == 600
+
+    # No-op resizes do not bump the revision.
+    revision = resized_after_approval.json()["revision"]
+    same = client.post(
+        f"/api/sessions/{session_id}/operations",
+        json={"operations": [{"op": "set_canvas", "width": 320, "height": 600}]},
+    )
+    assert same.status_code == 200
+    assert same.json()["revision"] == revision
+
+
 def test_session_persistence_roundtrip(tmp_path):
     data_dir = tmp_path / "persisted"
     first = SessionManager(data_dir=data_dir)
@@ -435,6 +573,8 @@ def test_session_persistence_roundtrip(tmp_path):
     view = first.create_session(
         name="Persisted",
         target="flet",
+        canvas_width=1440,
+        canvas_height=900,
         components=[
             Component(
                 id="b1",
@@ -454,6 +594,8 @@ def test_session_persistence_roundtrip(tmp_path):
     loaded = second.get_session(view.id)
     assert loaded.name == "Persisted"
     assert loaded.target == "flet"
+    assert loaded.canvas_width == 1440
+    assert loaded.canvas_height == 900
     assert loaded.status == "pending_review"
     assert loaded.review_message == "Saved review"
     assert loaded.revision == 3
@@ -619,6 +761,83 @@ def test_mcp_tools_live_workflow():
             {"session_id": session_id, "widget_type": "Spaceship"},
         )
     assert "Unknown widget type" in str(bad_widget_exc.value)
+
+
+def test_mcp_canvas_tools():
+    tool_names = {
+        tool.name for tool in asyncio.run(mcp.list_tools())
+    }
+    assert "set_canvas" in tool_names
+
+    opened = run_tool(
+        "open_ui_session",
+        {
+            "name": "Wide",
+            "target": "react",
+            "canvas_width": 1440,
+            "canvas_height": 900,
+            "widgets": [
+                {
+                    "type": "Button",
+                    "x": 1200,
+                    "y": 800,
+                    "props": {"label": "Wide CTA"},
+                }
+            ],
+        },
+    ).structured_content
+    assert opened["canvas_width"] == 1440
+    assert opened["canvas_height"] == 900
+    session_id = opened["id"]
+    assert opened["components"][0]["x"] + opened["components"][0]["width"] <= 1440
+    assert opened["components"][0]["y"] + opened["components"][0]["height"] <= 900
+
+    added = run_tool(
+        "add_widget",
+        {"session_id": session_id, "widget_type": "Label"},
+    ).structured_content
+    assert added["component"]["x"] > 390
+
+    resized = run_tool(
+        "set_canvas",
+        {"session_id": session_id, "width": 400, "height": 300},
+    ).structured_content
+    assert resized["canvas_width"] == 400
+    assert resized["canvas_height"] == 300
+
+    session = run_tool("get_session", {"session_id": session_id}).structured_content
+    assert session["canvas_width"] == 400
+    assert session["canvas_height"] == 300
+    for component in session["components"]:
+        assert component["x"] + component["width"] <= 400
+        assert component["y"] + component["height"] <= 300
+
+    partial = run_tool(
+        "set_canvas", {"session_id": session_id, "height": 500}
+    ).structured_content
+    assert partial["canvas_width"] == 400
+    assert partial["canvas_height"] == 500
+
+    code = run_tool("generate_code", {"session_id": session_id}).structured_content
+    assert "const CANVAS_WIDTH = 400;" in code["files"]["App.jsx"]
+    assert "const CANVAS_HEIGHT = 500;" in code["files"]["App.jsx"]
+
+    with pytest.raises(ToolError) as no_dims:
+        run_tool("set_canvas", {"session_id": session_id})
+    assert "width and/or height" in str(no_dims.value)
+
+    with pytest.raises(ToolError) as invalid:
+        run_tool(
+            "set_canvas", {"session_id": session_id, "width": 50, "height": 300}
+        )
+    assert "Canvas width" in str(invalid.value)
+
+    with pytest.raises(ToolError) as invalid_open:
+        run_tool(
+            "open_ui_session",
+            {"canvas_width": 5, "canvas_height": 900},
+        )
+    assert "Canvas width" in str(invalid_open.value)
 
 
 def test_mcp_open_session_cleans_up_on_invalid_widgets():

@@ -17,10 +17,11 @@ import { useDocumentHistory } from '../hooks/useDocumentHistory';
 import { useLiveSession } from '../hooks/useLiveSession';
 import { describeApiError, generateCode, generateSessionCode } from '../lib/api';
 import {
-  CANVAS_HEIGHT,
-  CANVAS_WIDTH,
   COMPONENT_DEFAULTS,
+  DEFAULT_CANVAS_HEIGHT,
+  DEFAULT_CANVAS_WIDTH,
   TARGETS,
+  clampCanvasSize,
   createComponent,
 } from '../lib/constants';
 import { clamp, newId } from '../lib/utils';
@@ -46,6 +47,8 @@ function readSessionId() {
 export default function Editor() {
   const {
     components,
+    canvasWidth,
+    canvasHeight,
     canUndo,
     canRedo,
     addComponent,
@@ -58,9 +61,10 @@ export default function Editor() {
     bringForward,
     sendBackward,
     clear,
+    setCanvasSize,
     undo,
     redo,
-    syncComponents,
+    syncDocument,
   } = useDocumentHistory();
 
   const [sessionId] = useState(readSessionId);
@@ -80,13 +84,21 @@ export default function Editor() {
     (snapshot) => {
       if (!snapshot) return;
       if (Array.isArray(snapshot.components)) {
-        syncComponents(snapshot.components);
+        syncDocument({
+          components: snapshot.components,
+          canvasWidth: Number.isFinite(snapshot.canvas_width)
+            ? snapshot.canvas_width
+            : DEFAULT_CANVAS_WIDTH,
+          canvasHeight: Number.isFinite(snapshot.canvas_height)
+            ? snapshot.canvas_height
+            : DEFAULT_CANVAS_HEIGHT,
+        });
       }
       if (snapshot.target) {
         setTarget(snapshot.target);
       }
     },
-    [syncComponents]
+    [syncDocument]
   );
 
   const live = useLiveSession({ sessionId, onSnapshot: applyLiveSnapshot });
@@ -102,7 +114,10 @@ export default function Editor() {
   );
 
   const targetMeta = TARGETS.find((item) => item.id === target) ?? TARGETS[0];
-  const currentSignature = useMemo(() => JSON.stringify({ target, components }), [target, components]);
+  const currentSignature = useMemo(
+    () => JSON.stringify({ target, canvasWidth, canvasHeight, components }),
+    [target, canvasWidth, canvasHeight, components]
+  );
   const isStale = Boolean(generatedSignature) && generatedSignature !== currentSignature;
 
   useEffect(() => {
@@ -120,7 +135,16 @@ export default function Editor() {
       current && approvedFiles[current] ? current : Object.keys(approvedFiles)[0] ?? null
     );
     setGeneratedSignature(
-      JSON.stringify({ target: approved.target, components: approved.components })
+      JSON.stringify({
+        target: approved.target,
+        canvasWidth: Number.isFinite(approved.canvas_width)
+          ? approved.canvas_width
+          : DEFAULT_CANVAS_WIDTH,
+        canvasHeight: Number.isFinite(approved.canvas_height)
+          ? approved.canvas_height
+          : DEFAULT_CANVAS_HEIGHT,
+        components: approved.components,
+      })
     );
   }, [live.session]);
 
@@ -215,6 +239,20 @@ export default function Editor() {
     [isLive, sendOperations, target]
   );
 
+  const handleCanvasSizeChange = useCallback(
+    (width, height) => {
+      const [nextWidth, nextHeight] = clampCanvasSize(width, height);
+      if (nextWidth === canvasWidth && nextHeight === canvasHeight) return;
+      setCanvasSize(nextWidth, nextHeight);
+      if (isLive) {
+        sendOperations([
+          { op: 'set_canvas', width: nextWidth, height: nextHeight },
+        ]);
+      }
+    },
+    [canvasHeight, canvasWidth, isLive, sendOperations, setCanvasSize]
+  );
+
   const handleUndo = useCallback(() => {
     if (!isLive) undo();
   }, [isLive, undo]);
@@ -227,13 +265,13 @@ export default function Editor() {
     (type) => {
       const defaults = COMPONENT_DEFAULTS[type];
       const offset = (components.length % 6) * 16;
-      const x = (CANVAS_WIDTH - defaults.width) / 2 + offset - 40;
-      const y = (CANVAS_HEIGHT - defaults.height) / 2 + offset - 80;
-      const component = createComponent(type, x, y);
+      const x = (canvasWidth - defaults.width) / 2 + offset - 40;
+      const y = (canvasHeight - defaults.height) / 2 + offset - 80;
+      const component = createComponent(type, x, y, canvasWidth, canvasHeight);
       handleAddComponent(component);
       setSelectedId(component.id);
     },
-    [components.length, handleAddComponent]
+    [canvasHeight, canvasWidth, components.length, handleAddComponent]
   );
 
   const handleDragStart = useCallback((event) => {
@@ -256,8 +294,8 @@ export default function Editor() {
         const defaults = COMPONENT_DEFAULTS[type];
         if (!defaults) return;
 
-        let pointerX = CANVAS_WIDTH / 2;
-        let pointerY = CANVAS_HEIGHT / 2;
+        let pointerX = canvasWidth / 2;
+        let pointerY = canvasHeight / 2;
         if (typeof activatorEvent?.clientX === 'number' && over.rect) {
           pointerX = activatorEvent.clientX + delta.x - over.rect.left;
           pointerY = activatorEvent.clientY + delta.y - over.rect.top;
@@ -265,7 +303,7 @@ export default function Editor() {
 
         const x = pointerX - defaults.width / 2;
         const y = pointerY - defaults.height / 2;
-        const component = createComponent(type, x, y);
+        const component = createComponent(type, x, y, canvasWidth, canvasHeight);
         handleAddComponent(component);
         setSelectedId(component.id);
         return;
@@ -274,12 +312,12 @@ export default function Editor() {
       if (data?.source === 'canvas') {
         const component = components.find((item) => item.id === active.id);
         if (!component) return;
-        const x = clamp(component.x + delta.x, 0, CANVAS_WIDTH - component.width);
-        const y = clamp(component.y + delta.y, 0, CANVAS_HEIGHT - component.height);
+        const x = clamp(component.x + delta.x, 0, canvasWidth - component.width);
+        const y = clamp(component.y + delta.y, 0, canvasHeight - component.height);
         handleMoveComponent(component.id, x, y);
       }
     },
-    [components, handleAddComponent, handleMoveComponent]
+    [canvasHeight, canvasWidth, components, handleAddComponent, handleMoveComponent]
   );
 
   const handleDragCancel = useCallback(() => {
@@ -297,7 +335,9 @@ export default function Editor() {
       const nextFiles = data?.files ?? {};
       setFiles(nextFiles);
       setActiveFile(Object.keys(nextFiles)[0] ?? null);
-      setGeneratedSignature(JSON.stringify({ target, components }));
+      setGeneratedSignature(
+        JSON.stringify({ target, canvasWidth, canvasHeight, components })
+      );
       setPanelTab('code');
     } catch (err) {
       setError(`Generation failed: ${describeApiError(err)}`);
@@ -305,7 +345,7 @@ export default function Editor() {
     } finally {
       setIsGenerating(false);
     }
-  }, [components, isGenerating, isLive, sessionId, target]);
+  }, [canvasHeight, canvasWidth, components, isGenerating, isLive, sessionId, target]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -357,8 +397,8 @@ export default function Editor() {
         else if (event.key === 'ArrowDown') dy = step;
         handleMoveComponent(
           component.id,
-          clamp(component.x + dx, 0, CANVAS_WIDTH - component.width),
-          clamp(component.y + dy, 0, CANVAS_HEIGHT - component.height)
+          clamp(component.x + dx, 0, canvasWidth - component.width),
+          clamp(component.y + dy, 0, canvasHeight - component.height)
         );
       }
     };
@@ -366,6 +406,8 @@ export default function Editor() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    canvasHeight,
+    canvasWidth,
     components,
     handleDelete,
     handleDuplicate,
@@ -428,6 +470,9 @@ export default function Editor() {
             selectedId={selectedId}
             onSelect={setSelectedId}
             onResize={handleResizeComponent}
+            canvasWidth={canvasWidth}
+            canvasHeight={canvasHeight}
+            onCanvasSizeChange={handleCanvasSizeChange}
           />
 
           <aside className="sidebar sidebar-right">
@@ -462,6 +507,8 @@ export default function Editor() {
                   onDelete={handleDelete}
                   onBringForward={handleBringForward}
                   onSendBackward={handleSendBackward}
+                  canvasWidth={canvasWidth}
+                  canvasHeight={canvasHeight}
                 />
               ) : (
                 <CodeViewer

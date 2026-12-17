@@ -16,6 +16,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.constants import (
+    DEFAULT_CANVAS_HEIGHT,
+    DEFAULT_CANVAS_WIDTH,
+    validate_canvas_size,
+)
 from app.generators.registry import GENERATORS
 from app.models import (
     Component,
@@ -166,6 +171,8 @@ class SessionManager:
             id=state.id,
             name=state.name,
             target=state.target,
+            canvas_width=state.canvas_width,
+            canvas_height=state.canvas_height,
             revision=state.revision,
             status=state.status,
             component_count=len(state.components),
@@ -253,10 +260,16 @@ class SessionManager:
         *,
         name: str | None = None,
         target: str = "react",
+        canvas_width: float = DEFAULT_CANVAS_WIDTH,
+        canvas_height: float = DEFAULT_CANVAS_HEIGHT,
         components: Iterable[Component] | None = None,
         session_id: str | None = None,
     ) -> SessionView:
         final_target = validate_target(target)
+        try:
+            final_width, final_height = validate_canvas_size(canvas_width, canvas_height)
+        except ValueError as exc:
+            raise SessionError(str(exc), 422) from exc
         now = utcnow()
         with self._lock:
             sid = session_id or secrets.token_urlsafe(12)
@@ -267,7 +280,11 @@ class SessionManager:
             normalized: list[Component] = []
             seen: set[str] = set()
             for component in components or []:
-                comp = normalize_with_defaults(component)
+                comp = normalize_with_defaults(
+                    component,
+                    canvas_width=final_width,
+                    canvas_height=final_height,
+                )
                 if comp.id in seen:
                     raise SessionError(f"Duplicate component id {comp.id!r}", 422)
                 seen.add(comp.id)
@@ -277,6 +294,8 @@ class SessionManager:
                 id=sid,
                 name=cleaned_name,
                 target=final_target,
+                canvas_width=final_width,
+                canvas_height=final_height,
                 components=normalized,
                 revision=1,
                 status="draft",
@@ -361,7 +380,11 @@ class SessionManager:
                 updates["props"] = {**component.props, **copy.deepcopy(operation.props)}
         if not updates:
             return False
-        updated = normalize_component(component.model_copy(update=updates))
+        updated = normalize_component(
+            component.model_copy(update=updates),
+            canvas_width=state.canvas_width,
+            canvas_height=state.canvas_height,
+        )
         if updated == component:
             return False
         state.components[index] = updated
@@ -375,7 +398,13 @@ class SessionManager:
             component = operation.component
             if any(existing.id == component.id for existing in state.components):
                 raise SessionError(f"Component id {component.id!r} already exists", 409)
-            state.components.append(normalize_with_defaults(component))
+            state.components.append(
+                normalize_with_defaults(
+                    component,
+                    canvas_width=state.canvas_width,
+                    canvas_height=state.canvas_height,
+                )
+            )
             return True
 
         if op == "update":
@@ -416,7 +445,9 @@ class SessionManager:
                         "y": original.y + 20,
                         "props": copy.deepcopy(original.props),
                     }
-                )
+                ),
+                canvas_width=state.canvas_width,
+                canvas_height=state.canvas_height,
             )
             state.components.insert(index + 1, copy_component)
             return True
@@ -440,7 +471,11 @@ class SessionManager:
             normalized: list[Component] = []
             seen: set[str] = set()
             for component in operation.components:
-                comp = normalize_with_defaults(component)
+                comp = normalize_with_defaults(
+                    component,
+                    canvas_width=state.canvas_width,
+                    canvas_height=state.canvas_height,
+                )
                 if comp.id in seen:
                     raise SessionError(f"Duplicate component id {comp.id!r}", 422)
                 seen.add(comp.id)
@@ -461,6 +496,32 @@ class SessionManager:
             if state.target == target:
                 return False
             state.target = target
+            return True
+
+        if op == "set_canvas":
+            if operation.width is None and operation.height is None:
+                raise SessionError("Canvas width and/or height is required", 422)
+            width = state.canvas_width if operation.width is None else operation.width
+            height = state.canvas_height if operation.height is None else operation.height
+            try:
+                final_width, final_height = validate_canvas_size(width, height)
+            except ValueError as exc:
+                raise SessionError(str(exc), 422) from exc
+            if (
+                final_width == state.canvas_width
+                and final_height == state.canvas_height
+            ):
+                return False
+            state.canvas_width = final_width
+            state.canvas_height = final_height
+            state.components = [
+                normalize_component(
+                    component,
+                    canvas_width=final_width,
+                    canvas_height=final_height,
+                )
+                for component in state.components
+            ]
             return True
 
         raise SessionError(f"Unsupported operation: {op}", 422)
@@ -551,7 +612,11 @@ class SessionManager:
             if current.status != "pending_review":
                 raise SessionError("Session is not awaiting review", 409)
             try:
-                files = GENERATORS[current.target](current.components)
+                files = GENERATORS[current.target](
+                    current.components,
+                    canvas_width=current.canvas_width,
+                    canvas_height=current.canvas_height,
+                )
             except Exception as exc:  # pragma: no cover - defensive
                 raise SessionError(f"Code generation failed: {exc}", 500) from exc
             state = current.model_copy(deep=True)
@@ -644,7 +709,11 @@ class SessionManager:
     ) -> tuple[str, dict[str, str], int]:
         view = self.get_session(session_id)
         final_target = validate_target(target) if target else view.target
-        files = GENERATORS[final_target](view.components)
+        files = GENERATORS[final_target](
+            view.components,
+            canvas_width=view.canvas_width,
+            canvas_height=view.canvas_height,
+        )
         return final_target, files, view.revision
 
 

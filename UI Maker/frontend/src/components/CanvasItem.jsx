@@ -1,10 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { CANVAS_HEIGHT, CANVAS_WIDTH, MIN_SIZE } from '../lib/constants';
+import {
+  DEFAULT_CANVAS_HEIGHT,
+  DEFAULT_CANVAS_WIDTH,
+  MIN_SIZE,
+} from '../lib/constants';
 import { clamp } from '../lib/utils';
 import { WidgetRenderer } from './WidgetRenderer';
 
-export function CanvasItem({ component, selected, onSelect, onResize }) {
+export function CanvasItem({
+  component,
+  selected,
+  onSelect,
+  onResize,
+  canvasWidth = DEFAULT_CANVAS_WIDTH,
+  canvasHeight = DEFAULT_CANVAS_HEIGHT,
+}) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: component.id,
     data: { source: 'canvas' },
@@ -30,8 +41,8 @@ export function CanvasItem({ component, selected, onSelect, onResize }) {
     const startY = event.clientY;
     const startWidth = component.width;
     const startHeight = component.height;
-    const maxWidth = CANVAS_WIDTH - component.x;
-    const maxHeight = CANVAS_HEIGHT - component.y;
+    const maxWidth = Math.max(MIN_SIZE, canvasWidth - component.x);
+    const maxHeight = Math.max(MIN_SIZE, canvasHeight - component.y);
 
     const compute = (pointerEvent) => ({
       width: Math.round(clamp(startWidth + pointerEvent.clientX - startX, MIN_SIZE, maxWidth)),

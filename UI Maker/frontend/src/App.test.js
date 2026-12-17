@@ -78,6 +78,8 @@ const baseSession = {
   id: 'abc123',
   name: 'Checkout flow',
   target: 'react',
+  canvas_width: 390,
+  canvas_height: 844,
   components: [button],
   revision: 3,
   status: 'pending_review',
@@ -117,6 +119,83 @@ test('renders the UI Maker editor', () => {
   expect(screen.getByText(/empty canvas/i)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /generate kivy/i })).toBeInTheDocument();
   expect(screen.queryByRole('status', { name: /live session status/i })).not.toBeInTheDocument();
+});
+
+test('resizes the standalone canvas to custom dimensions and presets', () => {
+  render(<App />);
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '1280' } });
+  fireEvent.change(screen.getByLabelText('Canvas height'), { target: { value: '720' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+
+  expect(screen.getByText('1280 × 720')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Canvas presets'), {
+    target: { value: 'desktop' },
+  });
+  expect(screen.getByText('1440 × 900')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '50' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+  expect(screen.getByText('100 × 900')).toBeInTheDocument();
+});
+
+test('sends canvas size changes as live session operations', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const resizedSession = {
+    ...baseSession,
+    revision: 4,
+    canvas_width: 800,
+    canvas_height: 600,
+    components: [{ ...button, x: 24, y: 32 }],
+  };
+  applySessionOperations.mockResolvedValue(resizedSession);
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '800' } });
+  fireEvent.change(screen.getByLabelText('Canvas height'), { target: { value: '600' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+
+  await waitFor(() => expect(applySessionOperations).toHaveBeenCalled());
+  const [sessionId, operations] = applySessionOperations.mock.calls[0];
+  expect(sessionId).toBe('abc123');
+  expect(operations).toEqual([{ op: 'set_canvas', width: 800, height: 600 }]);
+  await waitFor(() => expect(screen.getByText('800 × 600')).toBeInTheDocument());
+});
+
+test('applies incoming canvas size changes and clamps widgets', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const largeWidget = {
+    ...button,
+    x: 340,
+    y: 400,
+    width: 600,
+    height: 300,
+  };
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({
+      type: 'session',
+      event: 'operation',
+      actor: 'agent',
+      session: {
+        ...baseSession,
+        revision: 5,
+        canvas_width: 320,
+        canvas_height: 480,
+        components: [largeWidget],
+      },
+    });
+  });
+
+  await waitFor(() => expect(screen.getByText('320 × 480')).toBeInTheDocument());
+  expect(screen.getByLabelText('Canvas width')).toHaveValue(320);
+  expect(screen.getByLabelText('Canvas height')).toHaveValue(480);
 });
 
 test('loads a live session, shows the review banner, and approves it', async () => {

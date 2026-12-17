@@ -6,12 +6,18 @@ import copy
 import uuid
 from typing import Any
 
+from app.constants import (
+    CANVAS_PRESETS,
+    DEFAULT_CANVAS_HEIGHT,
+    DEFAULT_CANVAS_WIDTH,
+    MAX_CANVAS_SIZE,
+    MIN_CANVAS_SIZE,
+    MIN_WIDGET_SIZE,
+)
 from app.generators.utils import ICON_NAMES, number
 from app.models import Component
 
-CANVAS_WIDTH = 390
-CANVAS_HEIGHT = 844
-MIN_SIZE = 24
+MIN_SIZE = MIN_WIDGET_SIZE
 
 TARGET_IDS = ("kivy", "react", "flutter", "flet")
 TARGET_FILES = {
@@ -287,11 +293,17 @@ def merge_default_props(widget_type: str, props: dict[str, Any] | None) -> dict[
     return merged
 
 
-def normalize_component(component: Component) -> Component:
-    width = min(max(number(component.width, 100), MIN_SIZE), CANVAS_WIDTH)
-    height = min(max(number(component.height, 40), MIN_SIZE), CANVAS_HEIGHT)
-    x = min(max(number(component.x, 0), 0), CANVAS_WIDTH - width)
-    y = min(max(number(component.y, 0), 0), CANVAS_HEIGHT - height)
+def normalize_component(
+    component: Component,
+    canvas_width: float = DEFAULT_CANVAS_WIDTH,
+    canvas_height: float = DEFAULT_CANVAS_HEIGHT,
+) -> Component:
+    max_width = max(number(canvas_width, DEFAULT_CANVAS_WIDTH, minimum=MIN_SIZE), MIN_SIZE)
+    max_height = max(number(canvas_height, DEFAULT_CANVAS_HEIGHT, minimum=MIN_SIZE), MIN_SIZE)
+    width = min(max(number(component.width, 100), MIN_SIZE), max_width)
+    height = min(max(number(component.height, 40), MIN_SIZE), max_height)
+    x = min(max(number(component.x, 0), 0), max_width - width)
+    y = min(max(number(component.y, 0), 0), max_height - height)
     return component.model_copy(
         update={
             "x": x,
@@ -303,7 +315,11 @@ def normalize_component(component: Component) -> Component:
     )
 
 
-def normalize_with_defaults(component: Component) -> Component:
+def normalize_with_defaults(
+    component: Component,
+    canvas_width: float = DEFAULT_CANVAS_WIDTH,
+    canvas_height: float = DEFAULT_CANVAS_HEIGHT,
+) -> Component:
     spec = WIDGET_SPECS[component.type]
     updates: dict[str, Any] = {
         "props": merge_default_props(component.type, component.props)
@@ -312,7 +328,11 @@ def normalize_with_defaults(component: Component) -> Component:
         updates["width"] = spec["width"]
     if "height" not in component.model_fields_set:
         updates["height"] = spec["height"]
-    return normalize_component(component.model_copy(update=updates))
+    return normalize_component(
+        component.model_copy(update=updates),
+        canvas_width=canvas_width,
+        canvas_height=canvas_height,
+    )
 
 
 def new_component_id(existing_ids: set[str] | None = None) -> str:
@@ -334,20 +354,24 @@ def build_component(
     component_id: str | None = None,
     existing_ids: set[str] | None = None,
     existing_count: int = 0,
+    canvas_width: float = DEFAULT_CANVAS_WIDTH,
+    canvas_height: float = DEFAULT_CANVAS_HEIGHT,
 ) -> Component:
     spec = get_widget_spec(widget_type)
     final_width = width if width is not None else spec["width"]
     final_height = height if height is not None else spec["height"]
+    canvas_w = max(number(canvas_width, DEFAULT_CANVAS_WIDTH, minimum=MIN_SIZE), MIN_SIZE)
+    canvas_h = max(number(canvas_height, DEFAULT_CANVAS_HEIGHT, minimum=MIN_SIZE), MIN_SIZE)
     offset = (existing_count % 6) * 16
     final_x = (
         x
         if x is not None
-        else (CANVAS_WIDTH - number(final_width, spec["width"])) / 2 + offset - 40
+        else (canvas_w - number(final_width, spec["width"])) / 2 + offset - 40
     )
     final_y = (
         y
         if y is not None
-        else (CANVAS_HEIGHT - number(final_height, spec["height"])) / 2 + offset - 80
+        else (canvas_h - number(final_height, spec["height"])) / 2 + offset - 80
     )
     existing = existing_ids or set()
     cid = component_id or new_component_id(existing)
@@ -362,15 +386,18 @@ def build_component(
         height=final_height,
         props=merge_default_props(widget_type, props),
     )
-    return normalize_component(component)
+    return normalize_component(component, canvas_width=canvas_w, canvas_height=canvas_h)
 
 
 def get_widget_catalog() -> dict[str, Any]:
     return {
         "canvas": {
-            "width": CANVAS_WIDTH,
-            "height": CANVAS_HEIGHT,
+            "width": DEFAULT_CANVAS_WIDTH,
+            "height": DEFAULT_CANVAS_HEIGHT,
             "min_size": MIN_SIZE,
+            "min_canvas_size": MIN_CANVAS_SIZE,
+            "max_canvas_size": MAX_CANVAS_SIZE,
+            "presets": list(CANVAS_PRESETS),
         },
         "targets": [
             {"id": target, **TARGET_META[target]} for target in TARGET_IDS

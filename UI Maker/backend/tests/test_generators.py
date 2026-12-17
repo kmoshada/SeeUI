@@ -402,3 +402,56 @@ def test_empty_designs_still_generate_files():
         files = generator([])
         assert filename in files
         assert files[filename].strip()
+
+
+def test_generators_use_custom_canvas_dimensions():
+    component = Component(
+        id="edge",
+        type="Rectangle",
+        x=1300,
+        y=800,
+        width=200,
+        height=150,
+        props={"background": "#123456"},
+    )
+    expectations = {
+        "kivy": (
+            generate_kivy,
+            "main.py",
+            ("CANVAS_WIDTH = 1440", "CANVAS_HEIGHT = 900"),
+        ),
+        "react": (
+            generate_react,
+            "App.jsx",
+            ("const CANVAS_WIDTH = 1440;", "const CANVAS_HEIGHT = 900;"),
+        ),
+        "flutter": (
+            generate_flutter,
+            "main.dart",
+            ("const double canvasWidth = 1440;", "const double canvasHeight = 900;"),
+        ),
+        "flet": (
+            generate_flet,
+            "main.py",
+            ("CANVAS_WIDTH = 1440", "CANVAS_HEIGHT = 900"),
+        ),
+    }
+    for name, (generator, filename, header_snippets) in expectations.items():
+        code = generator(
+            [component], canvas_width=1440, canvas_height=900
+        )[filename]
+        for snippet in header_snippets:
+            assert snippet in code, name
+        # Widget is clamped inside the custom canvas (1440 - 200, 900 - 150).
+        if filename.endswith(".py"):
+            compile(code, filename, "exec")
+        if name == "kivy":
+            assert "pos=(1240, 0)" in code
+        else:
+            assert "1240" in code
+            assert "750" in code
+        # Default generation still uses the 390x844 canvas.
+        default_code = generator([component])[filename]
+        assert "390" in default_code
+        assert "844" in default_code
+

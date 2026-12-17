@@ -1,8 +1,49 @@
 import { clamp, newId } from './utils';
 
-export const CANVAS_WIDTH = 390;
-export const CANVAS_HEIGHT = 844;
+export const DEFAULT_CANVAS_WIDTH = 390;
+export const DEFAULT_CANVAS_HEIGHT = 844;
+export const MIN_CANVAS_SIZE = 100;
+export const MAX_CANVAS_SIZE = 10000;
 export const MIN_SIZE = 24;
+
+export const CANVAS_PRESETS = [
+  { id: 'mobile_portrait', label: 'Mobile portrait', width: 390, height: 844 },
+  { id: 'mobile_landscape', label: 'Mobile landscape', width: 844, height: 390 },
+  { id: 'tablet', label: 'Tablet', width: 768, height: 1024 },
+  { id: 'desktop', label: 'Desktop', width: 1440, height: 900 },
+  { id: 'widescreen', label: 'Widescreen', width: 1920, height: 1080 },
+];
+
+export function clampCanvasDimension(value, fallback = DEFAULT_CANVAS_WIDTH) {
+  const numeric = typeof value === 'number' ? value : Number(value);
+  const base = Number.isFinite(numeric) ? numeric : fallback;
+  return clamp(base, MIN_CANVAS_SIZE, MAX_CANVAS_SIZE);
+}
+
+export function clampCanvasSize(width, height) {
+  return [
+    clampCanvasDimension(width, DEFAULT_CANVAS_WIDTH),
+    clampCanvasDimension(height, DEFAULT_CANVAS_HEIGHT),
+  ];
+}
+
+export function clampComponentGeometry(
+  component,
+  canvasWidth = DEFAULT_CANVAS_WIDTH,
+  canvasHeight = DEFAULT_CANVAS_HEIGHT
+) {
+  const maxWidth = clampCanvasDimension(canvasWidth, DEFAULT_CANVAS_WIDTH);
+  const maxHeight = clampCanvasDimension(canvasHeight, DEFAULT_CANVAS_HEIGHT);
+  const width = clamp(component.width, MIN_SIZE, maxWidth);
+  const height = clamp(component.height, MIN_SIZE, maxHeight);
+  return {
+    ...component,
+    width,
+    height,
+    x: clamp(component.x, 0, maxWidth - width),
+    y: clamp(component.y, 0, maxHeight - height),
+  };
+}
 
 export const TARGETS = [
   {
@@ -199,18 +240,28 @@ export const COMPONENT_DEFAULTS = {
 
 export const COMPONENT_TYPES = Object.keys(COMPONENT_DEFAULTS);
 
-export function createComponent(type, x, y) {
+export function createComponent(
+  type,
+  x,
+  y,
+  canvasWidth = DEFAULT_CANVAS_WIDTH,
+  canvasHeight = DEFAULT_CANVAS_HEIGHT
+) {
   const defaults = COMPONENT_DEFAULTS[type];
   if (!defaults) {
     throw new Error(`Unknown component type: ${type}`);
   }
+  const maxWidth = clampCanvasDimension(canvasWidth, DEFAULT_CANVAS_WIDTH);
+  const maxHeight = clampCanvasDimension(canvasHeight, DEFAULT_CANVAS_HEIGHT);
+  const width = Math.min(defaults.width, maxWidth);
+  const height = Math.min(defaults.height, maxHeight);
   return {
     id: newId(),
     type,
-    x: Math.round(clamp(x, 0, CANVAS_WIDTH - defaults.width)),
-    y: Math.round(clamp(y, 0, CANVAS_HEIGHT - defaults.height)),
-    width: defaults.width,
-    height: defaults.height,
+    x: Math.round(clamp(x, 0, maxWidth - width)),
+    y: Math.round(clamp(y, 0, maxHeight - height)),
+    width,
+    height,
     props: { ...defaults.props },
   };
 }
