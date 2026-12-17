@@ -18,3 +18,47 @@ jobs:
             echo "PRs into main must come from dev."
             exit 1
           fi
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install backend dependencies
+        working-directory: UI Maker/backend
+        run: uv sync --locked --all-groups
+
+      - name: Run backend tests
+        working-directory: UI Maker/backend
+        run: uv run --locked pytest
+
+      - name: Lint backend
+        working-directory: UI Maker/backend
+        run: uv run --locked ruff check .
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: UI Maker/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: UI Maker/frontend
+        run: npm ci
+
+      - name: Run frontend tests
+        working-directory: UI Maker/frontend
+        run: npm test -- --watchAll=false
+        env:
+          CI: true
+
+      - name: Build frontend
+        working-directory: UI Maker/frontend
+        run: npm run build
