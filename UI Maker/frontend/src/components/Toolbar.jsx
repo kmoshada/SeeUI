@@ -11,6 +11,10 @@ export function Toolbar({
   isGenerating,
   componentCount,
   onClear,
+  onOpenTemplates,
+  onOpenProjects,
+  isPreview,
+  onTogglePreview,
 }) {
   const targetMeta = TARGETS.find((item) => item.id === target) ?? TARGETS[0];
 
@@ -47,6 +51,33 @@ export function Toolbar({
       </div>
 
       <div className="toolbar-actions">
+        <div className="toolbar-tools">
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={onOpenTemplates}
+            title="Start from a template"
+          >
+            Templates
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={onOpenProjects}
+            title="Save, load, import or export designs"
+          >
+            Projects
+          </button>
+          <button
+            type="button"
+            className={`btn btn-ghost btn-small${isPreview ? ' is-active' : ''}`}
+            onClick={onTogglePreview}
+            title={isPreview ? 'Return to the editor' : 'Preview the design without editor chrome'}
+            aria-pressed={isPreview}
+          >
+            {isPreview ? 'Exit preview' : 'Preview'}
+          </button>
+        </div>
         <div className="history-group">
           <button
             type="button"

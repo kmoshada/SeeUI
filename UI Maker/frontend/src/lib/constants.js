@@ -5,6 +5,7 @@ export const DEFAULT_CANVAS_HEIGHT = 844;
 export const MIN_CANVAS_SIZE = 100;
 export const MAX_CANVAS_SIZE = 10000;
 export const MIN_SIZE = 24;
+export const SNAP_GRID = 8;
 
 export const CANVAS_PRESETS = [
   { id: 'mobile_portrait', label: 'Mobile portrait', width: 390, height: 844 },

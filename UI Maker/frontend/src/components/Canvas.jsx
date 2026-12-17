@@ -6,8 +6,10 @@ import {
   DEFAULT_CANVAS_WIDTH,
   MAX_CANVAS_SIZE,
   MIN_CANVAS_SIZE,
+  SNAP_GRID,
   clampCanvasDimension,
 } from '../lib/constants';
+import { WidgetRenderer } from './WidgetRenderer';
 import { formatDisplayNumber } from '../lib/utils';
 import { CanvasItem } from './CanvasItem';
 
@@ -27,6 +29,9 @@ export function Canvas({
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
   onCanvasSizeChange,
+  preview = false,
+  snapToGrid = true,
+  onSnapToGridChange,
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: 'canvas' });
   const isEmpty = components.length === 0;
@@ -60,8 +65,9 @@ export function Canvas({
   };
 
   return (
-    <main className="workspace">
+    <main className={`workspace${preview ? ' is-preview' : ''}`}>
       <div className="canvas-column">
+        {!preview && (
         <form className="canvas-size-bar" onSubmit={handleSubmit}>
           <span className="canvas-size-kicker">Canvas size</span>
           <label className="canvas-size-field">
@@ -109,7 +115,18 @@ export function Canvas({
               </option>
             ))}
           </select>
+          <label className="canvas-snap-toggle" title={`Snap moves and resizes to ${SNAP_GRID}px grid`}>
+            <input
+              type="checkbox"
+              className="checkbox-input"
+              aria-label="Snap to grid"
+              checked={snapToGrid}
+              onChange={(event) => onSnapToGridChange?.(event.target.checked)}
+            />
+            <span>Snap {SNAP_GRID}px</span>
+          </label>
         </form>
+        )}
 
         <div className="canvas-frame">
           <div className="canvas-frame-bar">
@@ -121,7 +138,7 @@ export function Canvas({
           </div>
           <div
             ref={setNodeRef}
-            className={`canvas-stage${isOver ? ' is-drop-target' : ''}${isEmpty ? ' is-empty' : ''}`}
+            className={`canvas-stage${isOver && !preview ? ' is-drop-target' : ''}${isEmpty ? ' is-empty' : ''}${snapToGrid && !preview ? ' is-grid' : ''}${preview ? ' is-preview' : ''}`}
             style={{ width: canvasWidth, height: canvasHeight }}
             onPointerDown={(event) => {
               if (event.target === event.currentTarget) onSelect(null);
@@ -136,17 +153,33 @@ export function Canvas({
                 </span>
               </div>
             )}
-            {components.map((component) => (
-              <CanvasItem
-                key={component.id}
-                component={component}
-                selected={component.id === selectedId}
-                onSelect={onSelect}
-                onResize={onResize}
-                canvasWidth={canvasWidth}
-                canvasHeight={canvasHeight}
-              />
-            ))}
+            {preview
+              ? components.map((component) => (
+                  <div
+                    key={component.id}
+                    className="canvas-preview-item"
+                    style={{
+                      left: component.x,
+                      top: component.y,
+                      width: component.width,
+                      height: component.height,
+                    }}
+                  >
+                    <WidgetRenderer type={component.type} props={component.props} />
+                  </div>
+                ))
+              : components.map((component) => (
+                  <CanvasItem
+                    key={component.id}
+                    component={component}
+                    selected={component.id === selectedId}
+                    onSelect={onSelect}
+                    onResize={onResize}
+                    canvasWidth={canvasWidth}
+                    canvasHeight={canvasHeight}
+                    gridSize={snapToGrid ? SNAP_GRID : 1}
+                  />
+                ))}
           </div>
         </div>
       </div>

@@ -894,3 +894,23 @@ def test_mcp_http_bearer_token(monkeypatch):
         open_response = http.post("/mcp", json=init_body, headers=headers)
         assert open_response.status_code == 200
         assert "ui-maker" in open_response.text
+
+
+def test_mcp_template_tools():
+    session = make_session(target="react", name="Agent draft")
+    listing = run_tool("list_templates", {}).structured_content
+    assert any(item["id"] == "dashboard" for item in listing["templates"])
+
+    result = run_tool(
+        "apply_template",
+        {"session_id": session["id"], "template_id": "login"},
+    )
+    payload = result.structured_content
+    assert payload["name"] == "Login screen"
+    assert payload["canvas_width"] == 390
+    assert payload["canvas_height"] == 844
+    assert payload["component_count"] > 5
+    assert any(item["type"] == "Button" for item in payload["components"])
+
+    with pytest.raises(ToolError):
+        run_tool("apply_template", {"session_id": session["id"], "template_id": "missing"})

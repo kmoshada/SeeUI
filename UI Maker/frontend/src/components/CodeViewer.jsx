@@ -1,17 +1,6 @@
 import { useEffect, useState } from 'react';
 import { TARGETS } from '../lib/constants';
-
-function downloadFile(filename, content) {
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
+import { downloadText } from '../lib/download';
 
 export function CodeViewer({
   target,
@@ -22,6 +11,8 @@ export function CodeViewer({
   isGenerating,
   error,
   isStale,
+  onDownloadArchive,
+  isArchiving = false,
 }) {
   const [copied, setCopied] = useState(false);
   const filenames = Object.keys(files || {});
@@ -109,6 +100,15 @@ export function CodeViewer({
               <button
                 type="button"
                 className="btn btn-ghost btn-small"
+                onClick={onDownloadArchive}
+                disabled={!onDownloadArchive || isArchiving}
+                title="Download a runnable project ZIP with scaffold files"
+              >
+                {isArchiving ? 'Zipping…' : 'Project .zip'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
                 onClick={handleCopy}
                 disabled={!code}
               >
@@ -117,7 +117,7 @@ export function CodeViewer({
               <button
                 type="button"
                 className="btn btn-ghost btn-small"
-                onClick={() => downloadFile(currentFile, code)}
+                onClick={() => downloadText(currentFile, code)}
                 disabled={!code}
               >
                 Download

@@ -33,8 +33,19 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
   canvas you use. You can co-edit, then **Approve** (freezing the current
   revision and generating code for the target) or **Request changes** with a
   comment; the agent only receives code after approval.
-- **Code viewer** — file tabs, line count, copy to clipboard, download, and a
-  stale indicator when the design changes after generating.
+- **Starter templates** — open ready-made screens (Login, Analytics dashboard,
+  Profile & settings) from the Templates modal and edit them for any target.
+- **Projects & portable JSON** — save and load designs in browser storage, or
+  export/import a design JSON file (also compatible with the generated
+  `ui-maker.design.json` archive file).
+- **Preview & grid snapping** — toggle a chrome-free preview of the canvas, and
+  snap drag/drop and resize operations to an 8px grid.
+- **Runnable project export (.zip)** — download the generated code with
+  framework scaffolding (`package.json` + Vite entry for React, `pubspec.yaml`
+  for Flutter, `requirements.txt` for Kivy/Flet, README, and design JSON).
+- **Code viewer** — file tabs, line count, copy to clipboard, single-file or
+  project ZIP download, and a stale indicator when the design changes after
+  generating.
 - **uv-powered backend** — `pyproject.toml` + `uv.lock`, Python 3.12.
 - **Docker Compose** — backend on `:8000`, nginx-served frontend on `:3000`,
   and a persisted `ui-maker-data` volume for live sessions.
@@ -55,11 +66,14 @@ Python_UI_Maker/
     │   │   ├── main.py           # FastAPI app, CORS, MCP mount/auth, lifespan
     │   │   ├── models.py         # Component, session, operation, review models
     │   │   ├── widgets.py        # widget catalog/defaults shared with frontend
+    │   │   ├── templates.py      # starter templates shared by REST + MCP
+    │   │   ├── scaffolds.py      # runnable project scaffolds + ZIP archives
     │   │   ├── sessions.py       # live session store, review workflow, WS broadcast
     │   │   ├── mcp_server.py     # MCPServer tools exposed at /mcp
     │   │   ├── routes/
-    │   │   │   ├── export.py     # POST /api/generate
+    │   │   │   ├── export.py     # POST /api/generate + /api/generate/archive
     │   │   │   ├── projects.py   # /api/projects (in-memory demo)
+    │   │   │   ├── templates.py  # GET /api/templates
     │   │   │   ├── catalog.py    # GET /api/widgets
     │   │   │   ├── sessions.py   # /api/sessions + review workflow
     │   │   │   └── live.py       # /ws/sessions/{id} WebSocket
@@ -195,9 +209,17 @@ npm test -- --watchAll=false
    mobile landscape, tablet, desktop, widescreen). Widgets outside the new
    bounds are clamped automatically.
 5. **Pick a target** — Kivy, React, Flutter, or Flet in the toolbar.
-6. **Generate** — click **Generate \<target>**; the Code tab opens with the file
-   tabs, Copy, and Download. Changing the design or canvas size afterwards
-   marks the code as stale with a **Regenerate** button.
+6. **Or start from a template** — click **Templates**, choose a screen, and the
+   canvas is replaced with editable widgets sized for that template.
+7. **Save or transfer work** — click **Projects** to save designs in this
+   browser, load them later, or export/import portable design JSON.
+8. **Generate** — click **Generate \<target>**; the Code tab opens with the file
+   tabs, Copy, and Download. **Project .zip** downloads a runnable project
+   scaffold with the generated code and design JSON. Changing the design or
+   canvas size afterwards marks the code as stale with a **Regenerate** button.
+9. **Preview / snap** — use **Preview** to hide the editor chrome and inspect the
+   canvas, and the **Snap 8px** toggle to snap drag/drop and resize operations
+   to the grid.
 
 ### Live MCP sessions (self-hosted)
 
@@ -252,6 +274,8 @@ MCP tools:
 | Tool | Purpose |
 | --- | --- |
 | `list_widgets` | Widget catalog: types, defaults, editable fields, targets, icons, canvas defaults/limits/presets |
+| `list_templates` | Starter template summaries (`login`, `dashboard`, `profile`) |
+| `apply_template` | Replace a session canvas with a template and resize it |
 | `open_ui_session` | Create a session (or reopen by `session_id`); returns `live_url` |
 | `list_sessions` / `get_session` | Discover sessions and inspect full live state |
 | `add_widget` / `add_widgets` | Add widgets with defaults merged and geometry clamped |
@@ -374,7 +398,9 @@ Request body:
   `Switch`, `Checkbox`, `Slider`, `ProgressBar`, `Image`, `Card`,
   `FloatingActionButton`, `Avatar`, `Divider`, `Icon`, `Dropdown`.
 - `canvas_width` and `canvas_height` are optional (default 390 × 844, range
-  100–10000). Geometry is clamped to the supplied canvas size.
+  100–10000). Geometry is clamped to the supplied canvas size. The standalone
+  editor sends its current canvas dimensions when generating.
+- `name` is optional and used for archive naming and the embedded design JSON.
 
 Response:
 
@@ -388,6 +414,24 @@ Response:
 Output files: `kivy` → `main.py`, `react` → `App.jsx`, `flutter` →
 `main.dart`, `flet` → `main.py`.
 
+### `POST /api/generate/archive`
+
+Same request body as `/api/generate`. Returns an `application/zip` project archive:
+
+- **Kivy / Flet** — `main.py`, `requirements.txt`, `README.md`,
+  `ui-maker.design.json`
+- **React** — `package.json`, `index.html`, `src/main.jsx`, `src/App.jsx`,
+  `src/index.css`, `vite.config.js`, `.gitignore`, `README.md`,
+  `ui-maker.design.json`
+- **Flutter** — `pubspec.yaml`, `lib/main.dart`, `.gitignore`, `README.md`,
+  `ui-maker.design.json`
+
+### Templates
+
+- `GET /api/templates` — list starter template summaries
+- `GET /api/templates/{id}` — load a template (`login`, `dashboard`, `profile`)
+  with `canvas_width`, `canvas_height`, and `components`
+
 ### Projects (demo)
 
 - `POST /api/projects` — save a project object (`id`, `name`, `target`, `components`)
@@ -395,7 +439,8 @@ Output files: `kivy` → `main.py`, `react` → `App.jsx`, `flutter` →
 - `GET /api/projects/{id}` — load one project
 
 Projects are stored **in memory** only and are lost when the backend restarts.
-The frontend does not call these endpoints yet.
+The browser editor's **Projects** modal uses `localStorage` plus JSON
+export/import instead of these demo endpoints.
 
 ## Generated code notes
 
@@ -426,9 +471,14 @@ deduplicated, and text is escaped for each target language.
 
 ## Current limitations / roadmap
 
-- Generated output is one main file per target (no full project scaffold/zip).
+- Generated output targets a single screen with absolute positioning; there are
+  no layout managers (flex/grid/constraints) or multi-screen/page navigation yet.
 - Previews are non-interactive (widgets cannot be typed into or toggled on the
   canvas); exported interactive controls use placeholder no-op handlers.
+- Browser projects are stored locally in `localStorage` (not synced across
+  devices); use live sessions for server-persisted workflows.
+- The starter template and widget catalogue is intentionally small compared with
+  larger commercial builders (no chart/table/map plugins).
 - Code handoff is MCP-driven: `get_approved_code` returns approved files and
   the agent writes them; there is no server-side commit or filesystem write
   tool.

@@ -9,7 +9,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
 
 from app.mcp_server import mcp
-from app.routes import catalog, export, live, projects, sessions
+from app.routes import catalog, export, live, projects, sessions, templates
 from app.sessions import SessionError
 
 
@@ -76,7 +76,7 @@ class MCPAuthMiddleware:
 
 app = FastAPI(
     title="UI Maker API",
-    version="0.4.0",
+    version="0.5.0",
     description=(
         "Turns a JSON design into Kivy, React, Flutter, or Flet source code, "
         "with live collaborative sessions and a self-hosted MCP endpoint at /mcp."
@@ -100,6 +100,7 @@ async def session_error_handler(request: Request, exc: SessionError) -> JSONResp
 
 app.include_router(export.router)
 app.include_router(projects.router)
+app.include_router(templates.router)
 app.include_router(catalog.router)
 app.include_router(sessions.router)
 app.include_router(live.router)

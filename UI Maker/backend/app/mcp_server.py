@@ -19,7 +19,9 @@ from app.models import (
     ClearOperation,
     Component,
     DeleteOperation,
+    ReplaceAllOperation,
     SetCanvasOperation,
+    SetNameOperation,
     SetTargetOperation,
     UpdateOperation,
 )
@@ -29,6 +31,7 @@ from app.sessions import (
     validate_target,
     validate_widget_type,
 )
+from app.templates import get_template, get_template_catalog
 from app.widgets import WIDGET_TYPES, build_component, get_widget_catalog
 
 MCP_INSTRUCTIONS = (
@@ -41,6 +44,7 @@ MCP_INSTRUCTIONS = (
     "defaults, and property names. The canvas defaults to 390x844 but can be any size "
     "from 100 to 10000 px using set_canvas(session_id, width, height); geometry uses a "
     "top-left origin and is clamped to the current canvas.\n"
+    "   Optionally call list_templates and apply_template to start from a preset screen.\n"
     "3. When ready, call request_review(message) and then wait_for_review. "
     "The user can keep editing live before approving or requesting changes with a comment.\n"
     "4. If the review is rejected, apply the feedback and request review again. "
@@ -123,7 +127,7 @@ def build_mcp_server() -> MCPServer:
     mcp = MCPServer(
         name="ui-maker",
         title="UI Maker Live Design",
-        version="0.4.0",
+        version="0.5.0",
         instructions=MCP_INSTRUCTIONS,
     )
 
@@ -132,6 +136,49 @@ def build_mcp_server() -> MCPServer:
     def list_widgets() -> dict[str, Any]:
         """List widget types, defaults, editable fields, targets, icons, and canvas limits."""
         return get_widget_catalog()
+
+    @mcp.tool()
+    @_tool_errors
+    def list_templates() -> dict[str, Any]:
+        """List starter UI templates (id, name, description, canvas size, widget count)."""
+        return {"templates": get_template_catalog()}
+
+    @mcp.tool()
+    @_tool_errors
+    def apply_template(
+        session_id: str,
+        template_id: str,
+        rename: bool = True,
+    ) -> dict[str, Any]:
+        """Replace a live session's canvas with a starter template.
+
+        Template ids come from list_templates (for example login, dashboard, profile).
+        The canvas is resized to the template size and all existing widgets are replaced.
+        When rename is true the session is renamed to the template name.
+        """
+        try:
+            template = get_template(template_id)
+        except ValueError as exc:
+            raise SessionError(str(exc), 404) from exc
+        operations: list[Any] = [
+            SetCanvasOperation(
+                width=template["canvas_width"],
+                height=template["canvas_height"],
+            ),
+            ReplaceAllOperation(components=template["components"]),
+        ]
+        if rename:
+            operations.append(SetNameOperation(name=template["name"]))
+        updated = manager.apply_operations(session_id, operations, actor="agent")
+        return _session_result(
+            updated,
+            template_id=template_id,
+            component_count=len(updated.components),
+            guidance=(
+                "Template applied. Edit with update_widget/add_widget/delete_widget, "
+                "then request_review and wait_for_review."
+            ),
+        )
 
     @mcp.tool()
     @_tool_errors

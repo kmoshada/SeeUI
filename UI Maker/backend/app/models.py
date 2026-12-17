@@ -56,6 +56,7 @@ class GenerateRequest(BaseModel):
     components: list[Component] = Field(default_factory=list)
     canvas_width: CanvasDimension = DEFAULT_CANVAS_WIDTH
     canvas_height: CanvasDimension = DEFAULT_CANVAS_HEIGHT
+    name: str | None = Field(default=None, max_length=120)
 
 
 class GenerateResponse(BaseModel):

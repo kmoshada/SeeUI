@@ -22,3 +22,8 @@ export function formatDisplayNumber(value) {
   if (!Number.isFinite(value)) return '';
   return Math.round(value * 100) / 100;
 }
+
+export function snapToGrid(value, grid = 8) {
+  if (!Number.isFinite(value) || !Number.isFinite(grid) || grid <= 0) return value;
+  return Math.round(value / grid) * grid;
+}

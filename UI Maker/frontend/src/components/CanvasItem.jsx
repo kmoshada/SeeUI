@@ -15,6 +15,7 @@ export function CanvasItem({
   onResize,
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
+  gridSize = 1,
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: component.id,
@@ -44,10 +45,15 @@ export function CanvasItem({
     const maxWidth = Math.max(MIN_SIZE, canvasWidth - component.x);
     const maxHeight = Math.max(MIN_SIZE, canvasHeight - component.y);
 
-    const compute = (pointerEvent) => ({
-      width: Math.round(clamp(startWidth + pointerEvent.clientX - startX, MIN_SIZE, maxWidth)),
-      height: Math.round(clamp(startHeight + pointerEvent.clientY - startY, MIN_SIZE, maxHeight)),
-    });
+    const compute = (pointerEvent) => {
+      let width = clamp(startWidth + pointerEvent.clientX - startX, MIN_SIZE, maxWidth);
+      let height = clamp(startHeight + pointerEvent.clientY - startY, MIN_SIZE, maxHeight);
+      if (gridSize > 1) {
+        width = clamp(Math.round(width / gridSize) * gridSize, MIN_SIZE, maxWidth);
+        height = clamp(Math.round(height / gridSize) * gridSize, MIN_SIZE, maxHeight);
+      }
+      return { width: Math.round(width), height: Math.round(height) };
+    };
 
     const handleMove = (moveEvent) => setDraft(compute(moveEvent));
 

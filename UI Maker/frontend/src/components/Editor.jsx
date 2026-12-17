@@ -9,22 +9,32 @@ import {
 import { Canvas } from './Canvas';
 import { CodeViewer } from './CodeViewer';
 import { LiveBar, ReviewBanner } from './LiveBar';
+import { ProjectsModal } from './ProjectsModal';
 import { PropertiesPanel } from './PropertiesPanel';
+import { TemplatesModal } from './TemplatesModal';
 import { Toolbar } from './Toolbar';
 import { Toolbox } from './Toolbox';
 import { WidgetRenderer } from './WidgetRenderer';
 import { useDocumentHistory } from '../hooks/useDocumentHistory';
 import { useLiveSession } from '../hooks/useLiveSession';
-import { describeApiError, generateCode, generateSessionCode } from '../lib/api';
+import {
+  describeApiError,
+  downloadProjectArchive,
+  generateCode,
+  generateSessionCode,
+} from '../lib/api';
 import {
   COMPONENT_DEFAULTS,
   DEFAULT_CANVAS_HEIGHT,
   DEFAULT_CANVAS_WIDTH,
+  SNAP_GRID,
   TARGETS,
   clampCanvasSize,
   createComponent,
 } from '../lib/constants';
-import { clamp, newId } from '../lib/utils';
+import { downloadBlob } from '../lib/download';
+import { normalizeDesign } from '../lib/projects';
+import { clamp, newId, snapToGrid } from '../lib/utils';
 
 function isEditableElement(element) {
   if (!element) return false;
@@ -79,6 +89,11 @@ export default function Editor() {
   const [error, setError] = useState('');
   const [generatedSignature, setGeneratedSignature] = useState(null);
   const [dragPreview, setDragPreview] = useState(null);
+  const [documentName, setDocumentName] = useState('Untitled design');
+  const [isPreview, setIsPreview] = useState(false);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [activeModal, setActiveModal] = useState(null);
+  const [isArchiving, setIsArchiving] = useState(false);
 
   const applyLiveSnapshot = useCallback(
     (snapshot) => {
@@ -301,8 +316,12 @@ export default function Editor() {
           pointerY = activatorEvent.clientY + delta.y - over.rect.top;
         }
 
-        const x = pointerX - defaults.width / 2;
-        const y = pointerY - defaults.height / 2;
+        let x = pointerX - defaults.width / 2;
+        let y = pointerY - defaults.height / 2;
+        if (snapEnabled) {
+          x = snapToGrid(x, SNAP_GRID);
+          y = snapToGrid(y, SNAP_GRID);
+        }
         const component = createComponent(type, x, y, canvasWidth, canvasHeight);
         handleAddComponent(component);
         setSelectedId(component.id);
@@ -312,12 +331,23 @@ export default function Editor() {
       if (data?.source === 'canvas') {
         const component = components.find((item) => item.id === active.id);
         if (!component) return;
-        const x = clamp(component.x + delta.x, 0, canvasWidth - component.width);
-        const y = clamp(component.y + delta.y, 0, canvasHeight - component.height);
+        let x = clamp(component.x + delta.x, 0, canvasWidth - component.width);
+        let y = clamp(component.y + delta.y, 0, canvasHeight - component.height);
+        if (snapEnabled) {
+          x = clamp(snapToGrid(x, SNAP_GRID), 0, canvasWidth - component.width);
+          y = clamp(snapToGrid(y, SNAP_GRID), 0, canvasHeight - component.height);
+        }
         handleMoveComponent(component.id, x, y);
       }
     },
-    [canvasHeight, canvasWidth, components, handleAddComponent, handleMoveComponent]
+    [
+      canvasHeight,
+      canvasWidth,
+      components,
+      handleAddComponent,
+      handleMoveComponent,
+      snapEnabled,
+    ]
   );
 
   const handleDragCancel = useCallback(() => {
@@ -331,7 +361,13 @@ export default function Editor() {
     try {
       const data = isLive
         ? await generateSessionCode(sessionId, target)
-        : await generateCode(target, components);
+        : await generateCode(
+            target,
+            components,
+            canvasWidth,
+            canvasHeight,
+            documentName
+          );
       const nextFiles = data?.files ?? {};
       setFiles(nextFiles);
       setActiveFile(Object.keys(nextFiles)[0] ?? null);
@@ -345,7 +381,91 @@ export default function Editor() {
     } finally {
       setIsGenerating(false);
     }
-  }, [canvasHeight, canvasWidth, components, isGenerating, isLive, sessionId, target]);
+  }, [
+    canvasHeight,
+    canvasWidth,
+    components,
+    documentName,
+    isGenerating,
+    isLive,
+    sessionId,
+    target,
+  ]);
+
+  const handleDownloadArchive = useCallback(async () => {
+    if (isArchiving) return;
+    setIsArchiving(true);
+    setError('');
+    try {
+      const { blob, filename } = await downloadProjectArchive({
+        target,
+        components,
+        canvasWidth,
+        canvasHeight,
+        name: documentName,
+      });
+      downloadBlob(filename, blob);
+    } catch (err) {
+      setError(`Archive export failed: ${describeApiError(err)}`);
+    } finally {
+      setIsArchiving(false);
+    }
+  }, [
+    canvasHeight,
+    canvasWidth,
+    components,
+    documentName,
+    isArchiving,
+    target,
+  ]);
+
+  const handleLoadDesign = useCallback(
+    async (rawDesign) => {
+      try {
+        const design = normalizeDesign(rawDesign);
+        if (isLive) {
+          const operations = [
+            {
+              op: 'set_canvas',
+              width: design.canvasWidth,
+              height: design.canvasHeight,
+            },
+          ];
+          if (design.target && design.target !== target) {
+            operations.push({ op: 'set_target', target: design.target });
+          }
+          operations.push({ op: 'replace_all', components: design.components });
+          const result = await sendOperations(operations);
+          if (!result) {
+            setError('Could not load the design into this live session.');
+            return;
+          }
+        } else {
+          syncDocument({
+            components: design.components,
+            canvasWidth: design.canvasWidth,
+            canvasHeight: design.canvasHeight,
+          });
+          if (design.target) setTarget(design.target);
+        }
+        setDocumentName(design.name || 'Untitled design');
+        setSelectedId(null);
+        setPanelTab('properties');
+        setIsPreview(false);
+        setError('');
+      } catch (err) {
+        setError(`Could not load design: ${err?.message || 'Invalid design.'}`);
+      }
+    },
+    [isLive, sendOperations, syncDocument, target]
+  );
+
+  const handleApplyTemplate = useCallback(
+    async (template) => {
+      await handleLoadDesign({ ...template, target });
+    },
+    [handleLoadDesign, target]
+  );
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -434,6 +554,10 @@ export default function Editor() {
         isGenerating={isGenerating}
         componentCount={components.length}
         onClear={handleClear}
+        onOpenTemplates={() => setActiveModal('templates')}
+        onOpenProjects={() => setActiveModal('projects')}
+        isPreview={isPreview}
+        onTogglePreview={() => setIsPreview((current) => !current)}
       />
 
       {isLive && (
@@ -460,10 +584,12 @@ export default function Editor() {
         onDragEnd={handleDragEnd}
         onDragCancel={handleDragCancel}
       >
-        <div className="editor-body">
-          <aside className="sidebar sidebar-left">
-            <Toolbox onAdd={handleAddFromToolbox} />
-          </aside>
+        <div className={`editor-body${isPreview ? ' is-preview' : ''}`}>
+          {!isPreview && (
+            <aside className="sidebar sidebar-left">
+              <Toolbox onAdd={handleAddFromToolbox} />
+            </aside>
+          )}
 
           <Canvas
             components={components}
@@ -473,8 +599,12 @@ export default function Editor() {
             canvasWidth={canvasWidth}
             canvasHeight={canvasHeight}
             onCanvasSizeChange={handleCanvasSizeChange}
+            preview={isPreview}
+            snapToGrid={snapEnabled}
+            onSnapToGridChange={setSnapEnabled}
           />
 
+          {!isPreview && (
           <aside className="sidebar sidebar-right">
             <div className="panel-tabs" role="tablist" aria-label="Inspector">
               <button
@@ -520,10 +650,13 @@ export default function Editor() {
                   isGenerating={isGenerating}
                   error={error}
                   isStale={isStale}
+                  onDownloadArchive={handleDownloadArchive}
+                  isArchiving={isArchiving}
                 />
               )}
             </div>
           </aside>
+          )}
         </div>
 
         <DragOverlay dropAnimation={null}>
@@ -548,11 +681,31 @@ export default function Editor() {
         <span>Target: {targetMeta.label}</span>
         <span className="statusbar-spacer" />
         <span className="statusbar-hint">
-          {isLive
-            ? 'Live session · changes sync in real time'
-            : 'Del remove · Ctrl+D duplicate · Ctrl+Z undo · Arrows nudge'}
+          {isPreview
+            ? 'Preview mode · click Exit preview to keep editing'
+            : isLive
+              ? 'Live session · changes sync in real time'
+              : 'Del remove · Ctrl+D duplicate · Ctrl+Z undo · Arrows nudge'}
         </span>
       </footer>
+
+      <TemplatesModal
+        open={activeModal === 'templates'}
+        onClose={() => setActiveModal(null)}
+        onApply={handleApplyTemplate}
+      />
+      <ProjectsModal
+        open={activeModal === 'projects'}
+        onClose={() => setActiveModal(null)}
+        onLoad={handleLoadDesign}
+        design={{
+          name: documentName,
+          target,
+          canvasWidth,
+          canvasHeight,
+          components,
+        }}
+      />
     </div>
   );
 }

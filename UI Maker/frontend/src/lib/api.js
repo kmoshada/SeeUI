@@ -17,8 +17,50 @@ export function describeApiError(err) {
   return err?.message || 'Unknown error';
 }
 
-export async function generateCode(target, components) {
-  const { data } = await api.post('/api/generate', { target, components });
+export async function generateCode(
+  target,
+  components,
+  canvasWidth,
+  canvasHeight,
+  name
+) {
+  const payload = { target, components };
+  if (Number.isFinite(canvasWidth)) payload.canvas_width = canvasWidth;
+  if (Number.isFinite(canvasHeight)) payload.canvas_height = canvasHeight;
+  if (name) payload.name = name;
+  const { data } = await api.post('/api/generate', payload);
+  return data;
+}
+
+export async function downloadProjectArchive({
+  target,
+  components,
+  canvasWidth,
+  canvasHeight,
+  name,
+}) {
+  const payload = { target, components };
+  if (Number.isFinite(canvasWidth)) payload.canvas_width = canvasWidth;
+  if (Number.isFinite(canvasHeight)) payload.canvas_height = canvasHeight;
+  if (name) payload.name = name;
+  const response = await api.post('/api/generate/archive', payload, {
+    responseType: 'blob',
+  });
+  const disposition = response.headers?.['content-disposition'] || '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  return {
+    blob: response.data,
+    filename: match?.[1] || `ui-maker-${target}.zip`,
+  };
+}
+
+export async function getTemplates() {
+  const { data } = await api.get('/api/templates');
+  return data;
+}
+
+export async function getTemplate(templateId) {
+  const { data } = await api.get(`/api/templates/${encodeURIComponent(templateId)}`);
   return data;
 }
 

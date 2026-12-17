@@ -3,7 +3,10 @@ import App from './App';
 import {
   applySessionOperations,
   approveSessionReview,
+  generateCode,
   getSession,
+  getTemplate,
+  getTemplates,
   rejectSessionReview,
   sessionSocketUrl,
 } from './lib/api';
@@ -12,6 +15,9 @@ jest.mock('./lib/api', () => ({
   baseURL: 'http://localhost:8000',
   describeApiError: jest.fn((err) => err?.message || 'Unknown error'),
   generateCode: jest.fn(),
+  downloadProjectArchive: jest.fn(),
+  getTemplates: jest.fn(),
+  getTemplate: jest.fn(),
   generateSessionCode: jest.fn(),
   getWidgetCatalog: jest.fn(),
   listSessions: jest.fn(),
@@ -106,6 +112,7 @@ beforeEach(() => {
   approveSessionReview.mockResolvedValue(baseSession);
   rejectSessionReview.mockResolvedValue(baseSession);
   window.history.pushState({}, '', '/');
+  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -350,4 +357,116 @@ test('applies incoming agent edits over the WebSocket', async () => {
   expect(screen.getByText(/agent editing/i)).toBeInTheDocument();
   expect(screen.getByText('rev 5')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: /design review/i })).not.toBeInTheDocument();
+});
+
+
+test('sends custom canvas dimensions to standalone generation', async () => {
+  generateCode.mockResolvedValue({ files: { 'main.py': 'print("ok")' } });
+  render(<App />);
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '1280' } });
+  fireEvent.change(screen.getByLabelText('Canvas height'), { target: { value: '720' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+
+  fireEvent.click(screen.getByRole('button', { name: /generate kivy/i }));
+  await waitFor(() => expect(generateCode).toHaveBeenCalled());
+  expect(generateCode).toHaveBeenCalledWith(
+    'kivy',
+    [],
+    1280,
+    720,
+    'Untitled design'
+  );
+});
+
+test('loads a starter template from the templates modal', async () => {
+  getTemplates.mockResolvedValue({
+    templates: [
+      {
+        id: 'login',
+        name: 'Login screen',
+        description: 'A mobile sign-in form.',
+        category: 'mobile',
+        canvas_width: 390,
+        canvas_height: 844,
+        component_count: 2,
+      },
+    ],
+  });
+  getTemplate.mockResolvedValue({
+    id: 'login',
+    name: 'Login screen',
+    description: 'A mobile sign-in form.',
+    canvas_width: 390,
+    canvas_height: 844,
+    components: [
+      {
+        id: 'login-title',
+        type: 'Label',
+        x: 80,
+        y: 230,
+        width: 230,
+        height: 40,
+        props: { text: 'Welcome back', color: '#ffffff', fontSize: 28 },
+      },
+      {
+        id: 'login-submit',
+        type: 'Button',
+        x: 32,
+        y: 524,
+        width: 326,
+        height: 52,
+        props: { label: 'Sign in' },
+      },
+    ],
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: /^templates$/i }));
+  const useButton = await screen.findByRole('button', {
+    name: /use login screen template/i,
+  });
+  fireEvent.click(useButton);
+
+  await waitFor(() => expect(screen.getByText('Welcome back')).toBeInTheDocument());
+  expect(screen.getByText('Sign in')).toBeInTheDocument();
+  expect(screen.getByText('2 widgets')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: /templates/i })).not.toBeInTheDocument();
+});
+
+test('saves and reloads a design from localStorage via the projects modal', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  expect(screen.getByText('1 widget')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^projects$/i }));
+  fireEvent.change(screen.getByLabelText('Project name'), {
+    target: { value: 'Checkout screen' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /save project/i }));
+  expect(await screen.findByRole('button', { name: /load checkout screen/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /close projects/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^clear$/i }));
+  expect(screen.getByText('0 widgets')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^projects$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /load checkout screen/i }));
+  await waitFor(() => expect(screen.getByText('1 widget')).toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+});
+
+test('toggles preview mode and grid snapping', () => {
+  render(<App />);
+  const snapToggle = screen.getByLabelText('Snap to grid');
+  expect(snapToggle).toBeChecked();
+  fireEvent.click(snapToggle);
+  expect(snapToggle).not.toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: /^preview$/i }));
+  expect(screen.queryByRole('button', { name: 'Add Button' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /exit preview/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /exit preview/i }));
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
 });
