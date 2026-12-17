@@ -1,5 +1,35 @@
 import React from 'react';
 
-export const Button = ({ label }) => {
-  return <button style={{ background: 'linear-gradient(45deg, #8a2be2, #4b0082)', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '5px', cursor: 'pointer', margin: '5px', boxShadow: '0 2px 5px rgba(0,0,0,0.3)' }}>{label}</button>;
+export const Button = ({
+  label = 'Button',
+  background = '#8a2be2',
+  color = '#ffffff',
+  fontSize = 16,
+  borderRadius = 8,
+}) => {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      style={{
+        width: '100%',
+        height: '100%',
+        background,
+        color,
+        fontSize: `${fontSize}px`,
+        fontWeight: 600,
+        fontFamily: 'inherit',
+        border: 'none',
+        borderRadius: `${borderRadius}px`,
+        padding: 0,
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+        textOverflow: 'ellipsis',
+        pointerEvents: 'none',
+        userSelect: 'none',
+      }}
+    >
+      {label}
+    </button>
+  );
 };

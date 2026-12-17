@@ -1,8 +1,472 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
+import {
+  applySessionOperations,
+  approveSessionReview,
+  generateCode,
+  getSession,
+  getTemplate,
+  getTemplates,
+  rejectSessionReview,
+  sessionSocketUrl,
+} from './lib/api';
 
-test('renders learn react link', () => {
+jest.mock('./lib/api', () => ({
+  baseURL: 'http://localhost:8000',
+  describeApiError: jest.fn((err) => err?.message || 'Unknown error'),
+  generateCode: jest.fn(),
+  downloadProjectArchive: jest.fn(),
+  getTemplates: jest.fn(),
+  getTemplate: jest.fn(),
+  generateSessionCode: jest.fn(),
+  getWidgetCatalog: jest.fn(),
+  listSessions: jest.fn(),
+  createSession: jest.fn(),
+  getSession: jest.fn(),
+  deleteSession: jest.fn(),
+  applySessionOperations: jest.fn(),
+  requestSessionReview: jest.fn(),
+  approveSessionReview: jest.fn(),
+  rejectSessionReview: jest.fn(),
+  sessionSocketUrl: jest.fn(),
+}));
+
+class MockWebSocket {
+  static instances = [];
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.sent = [];
+    MockWebSocket.instances.push(this);
+  }
+
+  send(data) {
+    this.sent.push(JSON.parse(data));
+  }
+
+  close() {
+    this.readyState = 3;
+  }
+
+  open() {
+    this.readyState = 1;
+    if (this.onopen) this.onopen();
+  }
+
+  message(payload) {
+    if (this.onmessage) this.onmessage({ data: JSON.stringify(payload) });
+  }
+
+  serverClose(code = 1006) {
+    this.readyState = 3;
+    if (this.onclose) this.onclose({ code });
+  }
+}
+
+const button = {
+  id: 'c1',
+  type: 'Button',
+  x: 24,
+  y: 32,
+  width: 140,
+  height: 48,
+  props: {
+    label: 'Pay now',
+    background: '#8a2be2',
+    color: '#ffffff',
+    fontSize: 16,
+    borderRadius: 8,
+  },
+};
+
+const baseSession = {
+  id: 'abc123',
+  name: 'Checkout flow',
+  target: 'react',
+  canvas_width: 390,
+  canvas_height: 844,
+  components: [button],
+  revision: 3,
+  status: 'pending_review',
+  review_message: 'Please review the checkout screen.',
+  review_comment: '',
+  review_requested_at: '2026-12-16T10:00:00Z',
+  review_decided_at: null,
+  approved_revision: null,
+  approved_files: null,
+  created_at: '2026-12-16T09:59:00Z',
+  updated_at: '2026-12-16T10:00:00Z',
+  live_url: 'http://localhost:3000/?session=abc123',
+};
+
+const originalWebSocket = global.WebSocket;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  MockWebSocket.instances = [];
+  global.WebSocket = MockWebSocket;
+  sessionSocketUrl.mockReturnValue('ws://localhost:8000/ws/sessions/abc123');
+  getSession.mockResolvedValue(baseSession);
+  applySessionOperations.mockResolvedValue(baseSession);
+  approveSessionReview.mockResolvedValue(baseSession);
+  rejectSessionReview.mockResolvedValue(baseSession);
+  window.history.pushState({}, '', '/');
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  global.WebSocket = originalWebSocket;
+  window.history.pushState({}, '', '/');
+});
+
+test('renders the UI Maker editor', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /ui maker/i })).toBeInTheDocument();
+  expect(screen.getByText(/empty canvas/i)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /generate kivy/i })).toBeInTheDocument();
+  expect(screen.queryByRole('status', { name: /live session status/i })).not.toBeInTheDocument();
+});
+
+test('resizes the standalone canvas to custom dimensions and presets', () => {
+  render(<App />);
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '1280' } });
+  fireEvent.change(screen.getByLabelText('Canvas height'), { target: { value: '720' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+
+  expect(screen.getByText('1280 × 720')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Canvas presets'), {
+    target: { value: 'desktop' },
+  });
+  expect(screen.getByText('1440 × 900')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '50' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+  expect(screen.getByText('100 × 900')).toBeInTheDocument();
+});
+
+test('sends canvas size changes as live session operations', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const resizedSession = {
+    ...baseSession,
+    revision: 4,
+    canvas_width: 800,
+    canvas_height: 600,
+    components: [{ ...button, x: 24, y: 32 }],
+  };
+  applySessionOperations.mockResolvedValue(resizedSession);
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '800' } });
+  fireEvent.change(screen.getByLabelText('Canvas height'), { target: { value: '600' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+
+  await waitFor(() => expect(applySessionOperations).toHaveBeenCalled());
+  const [sessionId, operations] = applySessionOperations.mock.calls[0];
+  expect(sessionId).toBe('abc123');
+  expect(operations).toEqual([{ op: 'set_canvas', width: 800, height: 600 }]);
+  await waitFor(() => expect(screen.getByText('800 × 600')).toBeInTheDocument());
+});
+
+test('applies incoming canvas size changes and clamps widgets', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const largeWidget = {
+    ...button,
+    x: 340,
+    y: 400,
+    width: 600,
+    height: 300,
+  };
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({
+      type: 'session',
+      event: 'operation',
+      actor: 'agent',
+      session: {
+        ...baseSession,
+        revision: 5,
+        canvas_width: 320,
+        canvas_height: 480,
+        components: [largeWidget],
+      },
+    });
+  });
+
+  await waitFor(() => expect(screen.getByText('320 × 480')).toBeInTheDocument());
+  expect(screen.getByLabelText('Canvas width')).toHaveValue(320);
+  expect(screen.getByLabelText('Canvas height')).toHaveValue(480);
+});
+
+test('loads a live session, shows the review banner, and approves it', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+  expect(getSession).toHaveBeenCalledWith('abc123');
+  expect(MockWebSocket.instances).toHaveLength(1);
+  expect(MockWebSocket.instances[0].url).toBe('ws://localhost:8000/ws/sessions/abc123');
+  expect(screen.getByText('Please review the checkout screen.')).toBeInTheDocument();
+  expect(screen.getByText('Pay now')).toBeInTheDocument();
+
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({ type: 'presence', viewers: 2 });
+  });
+  expect(screen.getByText('2 viewers')).toBeInTheDocument();
+  expect(screen.getByText('Live')).toBeInTheDocument();
+
+  const approved = {
+    ...baseSession,
+    revision: 4,
+    status: 'approved',
+    review_comment: 'Looks great',
+    review_decided_at: '2026-12-16T10:05:00Z',
+    approved_revision: 4,
+    approved_files: { 'App.jsx': 'export default function App() { return null; }' },
+  };
+  approveSessionReview.mockResolvedValue(approved);
+
+  fireEvent.click(screen.getByRole('button', { name: /^approve$/i }));
+
+  await waitFor(() =>
+    expect(approveSessionReview).toHaveBeenCalledWith('abc123', '')
+  );
+  const reviewRegion = screen.getByRole('region', { name: /design review/i });
+  await waitFor(() =>
+    expect(within(reviewRegion).getByText(/revision 4 is locked in/i)).toBeInTheDocument()
+  );
+  expect(within(reviewRegion).getByText(/App\.jsx ready for the agent/i)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('tab', { name: /^code$/i }));
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'App.jsx' })).toBeInTheDocument());
+  expect(screen.getByText(/export default function App\(\)/)).toBeInTheDocument();
+});
+
+test('requires a comment before requesting changes and sends the rejection', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const rejectButton = screen.getByRole('button', { name: /request changes/i });
+  fireEvent.click(rejectButton);
+  expect(rejectSessionReview).not.toHaveBeenCalled();
+  expect(
+    screen.getByText(/add a comment describing the changes you want/i)
+  ).toBeInTheDocument();
+
+  const rejected = {
+    ...baseSession,
+    revision: 4,
+    status: 'rejected',
+    review_comment: 'Make the button blue',
+    review_decided_at: '2026-12-16T10:06:00Z',
+  };
+  rejectSessionReview.mockResolvedValue(rejected);
+
+  fireEvent.change(screen.getByLabelText(/review comment/i), {
+    target: { value: 'Make the button blue' },
+  });
+  fireEvent.click(rejectButton);
+
+  await waitFor(() =>
+    expect(rejectSessionReview).toHaveBeenCalledWith('abc123', 'Make the button blue')
+  );
+  const reviewRegion = screen.getByRole('region', { name: /design review/i });
+  await waitFor(() =>
+    expect(within(reviewRegion).getByText(/changes requested/i)).toBeInTheDocument()
+  );
+  expect(
+    within(reviewRegion).getByText(/“Make the button blue”/)
+  ).toBeInTheDocument();
+});
+
+test('sends local edits as session operations and reconciles the response', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  applySessionOperations.mockImplementation(async (_sessionId, operations) => {
+    const added = operations
+      .filter((operation) => operation.op === 'add')
+      .map((operation) => operation.component);
+    return {
+      ...baseSession,
+      revision: 4,
+      status: 'draft',
+      components: [...baseSession.components, ...added],
+      review_message: '',
+      review_requested_at: null,
+    };
+  });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+
+  await waitFor(() => expect(applySessionOperations).toHaveBeenCalled());
+  const [sessionId, operations, clientId] = applySessionOperations.mock.calls[0];
+  expect(sessionId).toBe('abc123');
+  expect(clientId).toEqual(expect.any(String));
+  expect(operations[0]).toMatchObject({ op: 'add', component: { type: 'Button' } });
+  await waitFor(() => expect(screen.getByText('2 widgets')).toBeInTheDocument());
+});
+
+test('applies incoming agent edits over the WebSocket', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  const agentSession = {
+    ...baseSession,
+    revision: 5,
+    status: 'draft',
+    review_message: '',
+    review_requested_at: null,
+    components: [
+      ...baseSession.components,
+      {
+        id: 'c2',
+        type: 'Label',
+        x: 40,
+        y: 140,
+        width: 160,
+        height: 32,
+        props: { text: 'Agent added this', color: '#e0e0e0', fontSize: 16 },
+      },
+    ],
+  };
+
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({
+      type: 'session',
+      event: 'operation',
+      actor: 'agent',
+      session: agentSession,
+    });
+  });
+
+  await waitFor(() => expect(screen.getByText('Agent added this')).toBeInTheDocument());
+  expect(screen.getByText(/agent editing/i)).toBeInTheDocument();
+  expect(screen.getByText('rev 5')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: /design review/i })).not.toBeInTheDocument();
+});
+
+
+test('sends custom canvas dimensions to standalone generation', async () => {
+  generateCode.mockResolvedValue({ files: { 'main.py': 'print("ok")' } });
+  render(<App />);
+
+  fireEvent.change(screen.getByLabelText('Canvas width'), { target: { value: '1280' } });
+  fireEvent.change(screen.getByLabelText('Canvas height'), { target: { value: '720' } });
+  fireEvent.click(screen.getByRole('button', { name: /^apply$/i }));
+
+  fireEvent.click(screen.getByRole('button', { name: /generate kivy/i }));
+  await waitFor(() => expect(generateCode).toHaveBeenCalled());
+  expect(generateCode).toHaveBeenCalledWith(
+    'kivy',
+    [],
+    1280,
+    720,
+    'Untitled design'
+  );
+});
+
+test('loads a starter template from the templates modal', async () => {
+  getTemplates.mockResolvedValue({
+    templates: [
+      {
+        id: 'login',
+        name: 'Login screen',
+        description: 'A mobile sign-in form.',
+        category: 'mobile',
+        canvas_width: 390,
+        canvas_height: 844,
+        component_count: 2,
+      },
+    ],
+  });
+  getTemplate.mockResolvedValue({
+    id: 'login',
+    name: 'Login screen',
+    description: 'A mobile sign-in form.',
+    canvas_width: 390,
+    canvas_height: 844,
+    components: [
+      {
+        id: 'login-title',
+        type: 'Label',
+        x: 80,
+        y: 230,
+        width: 230,
+        height: 40,
+        props: { text: 'Welcome back', color: '#ffffff', fontSize: 28 },
+      },
+      {
+        id: 'login-submit',
+        type: 'Button',
+        x: 32,
+        y: 524,
+        width: 326,
+        height: 52,
+        props: { label: 'Sign in' },
+      },
+    ],
+  });
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: /^templates$/i }));
+  const useButton = await screen.findByRole('button', {
+    name: /use login screen template/i,
+  });
+  fireEvent.click(useButton);
+
+  await waitFor(() => expect(screen.getByText('Welcome back')).toBeInTheDocument());
+  expect(screen.getByText('Sign in')).toBeInTheDocument();
+  expect(screen.getByText('2 widgets')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: /templates/i })).not.toBeInTheDocument();
+});
+
+test('saves and reloads a design from localStorage via the projects modal', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  expect(screen.getByText('1 widget')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^projects$/i }));
+  fireEvent.change(screen.getByLabelText('Project name'), {
+    target: { value: 'Checkout screen' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /save project/i }));
+  expect(await screen.findByRole('button', { name: /load checkout screen/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /close projects/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^clear$/i }));
+  expect(screen.getByText('0 widgets')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^projects$/i }));
+  fireEvent.click(screen.getByRole('button', { name: /load checkout screen/i }));
+  await waitFor(() => expect(screen.getByText('1 widget')).toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+});
+
+test('toggles preview mode and grid snapping', () => {
+  render(<App />);
+  const snapToggle = screen.getByLabelText('Snap to grid');
+  expect(snapToggle).toBeChecked();
+  fireEvent.click(snapToggle);
+  expect(snapToggle).not.toBeChecked();
+
+  fireEvent.click(screen.getByRole('button', { name: /^preview$/i }));
+  expect(screen.queryByRole('button', { name: 'Add Button' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /exit preview/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /exit preview/i }));
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
 });

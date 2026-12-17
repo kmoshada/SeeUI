@@ -1,14 +1,16 @@
 import React from 'react';
 
-export const Rectangle = ({ width, height, color }) => {
+export const Rectangle = ({ background = '#8a2be2', borderRadius = 12 }) => {
   return (
     <div
       style={{
-        width: `${width}px`,
-        height: `${height}px`,
-        backgroundColor: color,
-        border: '1px solid black',
+        width: '100%',
+        height: '100%',
+        background,
+        borderRadius: `${borderRadius}px`,
+        pointerEvents: 'none',
+        userSelect: 'none',
       }}
-    ></div>
+    />
   );
 };
