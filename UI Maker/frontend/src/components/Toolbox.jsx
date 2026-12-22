@@ -18,6 +18,14 @@ const PREVIEW_SIZES = {
   Divider: { width: 64, height: 16 },
   Icon: { width: 28, height: 28 },
   Dropdown: { width: 64, height: 22 },
+  AppBar: { width: 74, height: 24 },
+  TextArea: { width: 62, height: 38 },
+  RadioButton: { width: 64, height: 20 },
+  SearchBar: { width: 68, height: 22 },
+  Badge: { width: 34, height: 16 },
+  Link: { width: 58, height: 18 },
+  Alert: { width: 72, height: 30 },
+  Circle: { width: 28, height: 28 },
 };
 
 const PREVIEW_PROPS = {
@@ -46,6 +54,14 @@ const PREVIEW_PROPS = {
   Divider: { thickness: 2 },
   Icon: { icon: 'star', size: 18 },
   Dropdown: { options: ['One', 'Two'], value: 'One', fontSize: 10, borderRadius: 6 },
+  AppBar: { title: 'Header', fontSize: 12, borderRadius: 7 },
+  TextArea: { placeholder: 'Message...', fontSize: 9, borderRadius: 6, padding: 6 },
+  RadioButton: { label: 'Option', fontSize: 11 },
+  SearchBar: { placeholder: 'Search', fontSize: 10, borderRadius: 999 },
+  Badge: { label: 'New', fontSize: 9 },
+  Link: { text: 'Link', fontSize: 11 },
+  Alert: { message: 'Alert', fontSize: 9, borderRadius: 6 },
+  Circle: { borderWidth: 0 },
 };
 
 function ToolboxItem({ type, onAdd }) {
@@ -70,7 +86,11 @@ function ToolboxItem({ type, onAdd }) {
         }
       }}
     >
-      <span className="toolbox-preview" style={{ width: preview.width, height: preview.height }}>
+      <span
+        className="toolbox-preview"
+        aria-hidden="true"
+        style={{ width: preview.width, height: preview.height }}
+      >
         <WidgetRenderer
           type={type}
           props={{ ...COMPONENT_DEFAULTS[type].props, ...PREVIEW_PROPS[type] }}

@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import {
   CANVAS_PRESETS,
   DEFAULT_CANVAS_HEIGHT,
   DEFAULT_CANVAS_WIDTH,
   MAX_CANVAS_SIZE,
+  MAX_ZOOM,
   MIN_CANVAS_SIZE,
+  MIN_ZOOM,
   SNAP_GRID,
   clampCanvasDimension,
 } from '../lib/constants';
@@ -21,6 +23,11 @@ function parseDimension(raw, fallback) {
   return clampCanvasDimension(parsed, fallback);
 }
 
+function clampZoom(value) {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
+}
+
 export function Canvas({
   components,
   selectedId,
@@ -32,8 +39,11 @@ export function Canvas({
   preview = false,
   snapToGrid = true,
   onSnapToGridChange,
+  zoom = 1,
+  onZoomChange,
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: 'canvas' });
+  const workspaceRef = useRef(null);
   const isEmpty = components.length === 0;
   const [widthDraft, setWidthDraft] = useState(formatDisplayNumber(canvasWidth));
   const [heightDraft, setHeightDraft] = useState(formatDisplayNumber(canvasHeight));
@@ -64,8 +74,46 @@ export function Canvas({
     applySize(preset.width, preset.height);
   };
 
+  const safeZoom = clampZoom(zoom);
+
+  const changeZoom = (next) => {
+    onZoomChange?.(clampZoom(next));
+  };
+
+  const handleZoomBy = (step) => {
+    changeZoom(safeZoom + step);
+  };
+
+  const handleFitToScreen = () => {
+    const node = workspaceRef.current;
+    if (!node || !node.clientWidth || !node.clientHeight) {
+      changeZoom(1);
+      return;
+    }
+    const availableWidth = Math.max(node.clientWidth - 96, 60);
+    const availableHeight = Math.max(node.clientHeight - 150, 60);
+    changeZoom(
+      Math.min(availableWidth / canvasWidth, availableHeight / canvasHeight, 1.5)
+    );
+  };
+
+  useEffect(() => {
+    const node = workspaceRef.current;
+    if (!node) return undefined;
+    const handleWheel = (event) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      onZoomChange?.(clampZoom(safeZoom + (event.deltaY < 0 ? 0.1 : -0.1)));
+    };
+    node.addEventListener('wheel', handleWheel, { passive: false });
+    return () => node.removeEventListener('wheel', handleWheel);
+  }, [onZoomChange, safeZoom]);
+
   return (
-    <main className={`workspace${preview ? ' is-preview' : ''}`}>
+    <main
+      ref={workspaceRef}
+      className={`workspace${preview ? ' is-preview' : ''}`}
+    >
       <div className="canvas-column">
         {!preview && (
         <form className="canvas-size-bar" onSubmit={handleSubmit}>
@@ -135,51 +183,105 @@ export function Canvas({
             <span className="canvas-dimensions">
               {formatDisplayNumber(canvasWidth)} × {formatDisplayNumber(canvasHeight)}
             </span>
+            <div className="zoom-controls" role="group" aria-label="Canvas zoom">
+              <button
+                type="button"
+                className="zoom-btn"
+                aria-label="Zoom out"
+                title="Zoom out (Ctrl+-)"
+                onClick={() => handleZoomBy(-0.1)}
+                disabled={safeZoom <= MIN_ZOOM}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="zoom-value"
+                title="Reset zoom to 100% (Ctrl+0)"
+                aria-label="Reset zoom"
+                onClick={() => changeZoom(1)}
+              >
+                {Math.round(safeZoom * 100)}%
+              </button>
+              <button
+                type="button"
+                className="zoom-btn"
+                aria-label="Zoom in"
+                title="Zoom in (Ctrl+=)"
+                onClick={() => handleZoomBy(0.1)}
+                disabled={safeZoom >= MAX_ZOOM}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="zoom-btn zoom-fit"
+                aria-label="Fit to screen"
+                title="Fit canvas to screen"
+                onClick={handleFitToScreen}
+              >
+                Fit
+              </button>
+            </div>
           </div>
           <div
-            ref={setNodeRef}
-            className={`canvas-stage${isOver && !preview ? ' is-drop-target' : ''}${isEmpty ? ' is-empty' : ''}${snapToGrid && !preview ? ' is-grid' : ''}${preview ? ' is-preview' : ''}`}
-            style={{ width: canvasWidth, height: canvasHeight }}
-            onPointerDown={(event) => {
-              if (event.target === event.currentTarget) onSelect(null);
+            className="canvas-zoom-shell"
+            style={{
+              width: Math.max(1, Math.round(canvasWidth * safeZoom)),
+              height: Math.max(1, Math.round(canvasHeight * safeZoom)),
             }}
           >
-            {isEmpty && (
-              <div className="canvas-empty">
-                <span className="canvas-empty-badge">Empty canvas</span>
-                <p>Drag a widget from the toolbox and drop it anywhere on the canvas.</p>
-                <span className="canvas-empty-hint">
-                  Tip: press + on a widget tile to add it.
-                </span>
-              </div>
-            )}
-            {preview
-              ? components.map((component) => (
-                  <div
-                    key={component.id}
-                    className="canvas-preview-item"
-                    style={{
-                      left: component.x,
-                      top: component.y,
-                      width: component.width,
-                      height: component.height,
-                    }}
-                  >
-                    <WidgetRenderer type={component.type} props={component.props} />
-                  </div>
-                ))
-              : components.map((component) => (
-                  <CanvasItem
-                    key={component.id}
-                    component={component}
-                    selected={component.id === selectedId}
-                    onSelect={onSelect}
-                    onResize={onResize}
-                    canvasWidth={canvasWidth}
-                    canvasHeight={canvasHeight}
-                    gridSize={snapToGrid ? SNAP_GRID : 1}
-                  />
-                ))}
+            <div
+              ref={setNodeRef}
+              className={`canvas-stage${isOver && !preview ? ' is-drop-target' : ''}${isEmpty ? ' is-empty' : ''}${snapToGrid && !preview ? ' is-grid' : ''}${preview ? ' is-preview' : ''}`}
+              style={{
+                width: canvasWidth,
+                height: canvasHeight,
+                transform: `scale(${safeZoom})`,
+              }}
+              onPointerDown={(event) => {
+                if (event.target === event.currentTarget) onSelect(null);
+              }}
+            >
+              {isEmpty && (
+                <div className="canvas-empty">
+                  <span className="canvas-empty-badge">Empty canvas</span>
+                  <p>Drag a widget from the toolbox and drop it anywhere on the canvas.</p>
+                  <span className="canvas-empty-hint">
+                    Tip: press + on a widget tile to add it.
+                  </span>
+                </div>
+              )}
+              {preview
+                ? components.map((component) => (
+                    <div
+                      key={component.id}
+                      className="canvas-preview-item"
+                      aria-hidden="true"
+                      style={{
+                        left: component.x,
+                        top: component.y,
+                        width: component.width,
+                        height: component.height,
+                      }}
+                    >
+                      <WidgetRenderer type={component.type} props={component.props} />
+                    </div>
+                  ))
+                : components.map((component) => (
+                    <CanvasItem
+                      key={component.id}
+                      component={component}
+                      selected={component.id === selectedId}
+                      onSelect={onSelect}
+                      onResize={onResize}
+                      canvasWidth={canvasWidth}
+                      canvasHeight={canvasHeight}
+                      gridSize={snapToGrid ? SNAP_GRID : 1}
+                      zoom={safeZoom}
+                    />
+                  ))}
+            </div>
           </div>
         </div>
       </div>

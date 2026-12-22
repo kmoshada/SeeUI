@@ -179,6 +179,94 @@ const FIELD_SCHEMAS = {
       ],
     ],
   },
+  AppBar: {
+    content: [[textField('title', 'Title', 'App title')]],
+    style: [
+      [colorField('background', 'Background')],
+      [colorField('color', 'Title color')],
+      [
+        numberField('fontSize', 'Font size', { min: 6, max: 200 }),
+        numberField('borderRadius', 'Corner radius', { min: 0, max: 999 }),
+      ],
+    ],
+  },
+  TextArea: {
+    content: [[textField('placeholder', 'Placeholder', 'Write a message...')]],
+    style: [
+      [colorField('background', 'Background')],
+      [colorField('color', 'Text color')],
+      [colorField('borderColor', 'Border color')],
+      [
+        numberField('fontSize', 'Font size', { min: 6, max: 200 }),
+        numberField('borderRadius', 'Corner radius', { min: 0, max: 999 }),
+      ],
+    ],
+  },
+  RadioButton: {
+    content: [
+      [textField('label', 'Label', 'Radio option')],
+      [booleanField('checked', 'Checked')],
+    ],
+    style: [
+      [colorField('activeColor', 'Active color')],
+      [colorField('color', 'Label color')],
+      [numberField('fontSize', 'Font size', { min: 6, max: 200 })],
+    ],
+  },
+  SearchBar: {
+    content: [[textField('placeholder', 'Placeholder', 'Search...')]],
+    style: [
+      [colorField('background', 'Background')],
+      [colorField('color', 'Text color')],
+      [colorField('borderColor', 'Border color')],
+      [
+        numberField('fontSize', 'Font size', { min: 6, max: 200 }),
+        numberField('borderRadius', 'Corner radius', { min: 0, max: 999 }),
+      ],
+    ],
+  },
+  Badge: {
+    content: [[textField('label', 'Label', 'New')]],
+    style: [
+      [colorField('background', 'Background')],
+      [colorField('color', 'Text color')],
+      [
+        numberField('fontSize', 'Font size', { min: 6, max: 200 }),
+        numberField('borderRadius', 'Corner radius', { min: 0, max: 999 }),
+      ],
+    ],
+  },
+  Link: {
+    content: [
+      [textField('text', 'Text', 'Learn more')],
+      [booleanField('underline', 'Underline')],
+    ],
+    style: [
+      [colorField('color', 'Text color')],
+      [numberField('fontSize', 'Font size', { min: 6, max: 200 })],
+    ],
+  },
+  Alert: {
+    content: [[textField('message', 'Message', 'This is an alert message.')]],
+    style: [
+      [colorField('background', 'Background')],
+      [colorField('color', 'Text color')],
+      [colorField('accentColor', 'Accent color')],
+      [
+        numberField('fontSize', 'Font size', { min: 6, max: 200 }),
+        numberField('borderRadius', 'Corner radius', { min: 0, max: 999 }),
+      ],
+    ],
+  },
+  Circle: {
+    content: [],
+    contentNote: 'Circles have no text content. Adjust their fill, border, and border width below.',
+    style: [
+      [colorField('background', 'Fill')],
+      [colorField('borderColor', 'Border color')],
+      [numberField('borderWidth', 'Border width', { min: 0, max: 100 })],
+    ],
+  },
 };
 
 function normalizeOptions(value) {
@@ -515,6 +603,74 @@ export function PropertiesPanel({
               onChange={setGeometry('height')}
             />
           </Field>
+        </div>
+        <div className="align-grid" role="group" aria-label="Align to canvas">
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            title="Align left"
+            aria-label="Align left"
+            onClick={() => onChangeGeometry(component.id, { x: 0 })}
+          >
+            ⇤
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            title="Align horizontal center"
+            aria-label="Align horizontal center"
+            onClick={() =>
+              onChangeGeometry(component.id, {
+                x: Math.round((canvasWidth - component.width) / 2),
+              })
+            }
+          >
+            ↔
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            title="Align right"
+            aria-label="Align right"
+            onClick={() =>
+              onChangeGeometry(component.id, { x: canvasWidth - component.width })
+            }
+          >
+            ⇥
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            title="Align top"
+            aria-label="Align top"
+            onClick={() => onChangeGeometry(component.id, { y: 0 })}
+          >
+            ⇧
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            title="Align vertical center"
+            aria-label="Align vertical center"
+            onClick={() =>
+              onChangeGeometry(component.id, {
+                y: Math.round((canvasHeight - component.height) / 2),
+              })
+            }
+          >
+            ↕
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            title="Align bottom"
+            aria-label="Align bottom"
+            onClick={() =>
+              onChangeGeometry(component.id, { y: canvasHeight - component.height })
+            }
+          >
+            ⇩
+          </button>
         </div>
       </section>
 

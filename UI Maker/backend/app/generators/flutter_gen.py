@@ -531,6 +531,299 @@ def _dropdown(component: Component) -> str:
     )
 
 
+def _app_bar(component: Component) -> str:
+    props = component.props
+    title = dart_string(props.get("title", "App title"))
+    background = flutter_color(props.get("background"), "#1e1e3a")
+    color = flutter_color(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 20, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    return (
+        _positioned(component)
+        + f'''Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      color: const {background},
+                      borderRadius: BorderRadius.circular({radius}),
+                    ),
+                    child: Text(
+                      {title},
+                      style: TextStyle(
+                        color: const {color},
+                        fontSize: {font_size},
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
+def _text_area(component: Component) -> str:
+    props = component.props
+    placeholder = dart_string(props.get("placeholder", "Write a message..."))
+    background = flutter_color(props.get("background"), "#2a003a")
+    color = flutter_color(props.get("color"), "#e0e0e0")
+    border = flutter_color(props.get("borderColor"), "#6a0dad")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    radius = format_number(props.get("borderRadius"), 8, minimum=0)
+    return (
+        _positioned(component)
+        + f'''TextField(
+                    maxLines: null,
+                    expands: true,
+                    textAlignVertical: TextAlignVertical.top,
+                    style: TextStyle(
+                      color: const {color},
+                      fontSize: {font_size},
+                    ),
+                    decoration: InputDecoration(
+                      hintText: {placeholder},
+                      hintStyle: const TextStyle(color: Color(0xFF8A8AA3)),
+                      filled: true,
+                      fillColor: const {background},
+                      contentPadding: const EdgeInsets.all(12),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular({radius}),
+                        borderSide: BorderSide(color: const {border}),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular({radius}),
+                        borderSide: BorderSide(color: const {border}, width: 2),
+                      ),
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
+def _radio_button(component: Component) -> str:
+    props = component.props
+    label = dart_string(props.get("label", "Radio option"))
+    checked = boolean(props.get("checked"), True)
+    active_color = flutter_color(props.get("activeColor"), "#8a2be2")
+    color = flutter_color(props.get("color"), "#e0e0e0")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    box_size = format_number(min(max(number(props.get("fontSize"), 15) * 1.6, 20), 28))
+    return (
+        _positioned(component)
+        + f'''Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      SizedBox(
+                        width: {box_size},
+                        height: {box_size},
+                        child: Radio<bool>(
+                          value: {_dart_bool(checked)},
+                          groupValue: true,
+                          onChanged: (_) {{}},
+                          activeColor: const {active_color},
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          {label},
+                          style: TextStyle(
+                            color: const {color},
+                            fontSize: {font_size},
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+'''
+    )
+
+
+def _search_bar(component: Component) -> str:
+    props = component.props
+    placeholder = dart_string(props.get("placeholder", "Search..."))
+    background = flutter_color(props.get("background"), "#1e1e3a")
+    color = flutter_color(props.get("color"), "#e0e0e0")
+    border = flutter_color(props.get("borderColor"), "#3a3a5c")
+    font_size = format_number(props.get("fontSize"), 14, minimum=1)
+    radius = format_number(props.get("borderRadius"), 999, minimum=0)
+    icon_size = format_number(min(max(number(props.get("fontSize"), 14) * 1.2, 12), 32))
+    return (
+        _positioned(component)
+        + f'''Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const {background},
+                      borderRadius: BorderRadius.circular({radius}),
+                      border: Border.all(color: const {border}),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          Icons.search,
+                          color: const {color},
+                          size: {icon_size},
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            {placeholder},
+                            style: TextStyle(
+                              color: const {color},
+                              fontSize: {font_size},
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
+def _badge(component: Component) -> str:
+    props = component.props
+    label = dart_string(props.get("label", "New"))
+    background = flutter_color(props.get("background"), "#8a2be2")
+    color = flutter_color(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 12, minimum=1)
+    radius = format_number(props.get("borderRadius"), 999, minimum=0)
+    return (
+        _positioned(component)
+        + f'''Container(
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: const {background},
+                      borderRadius: BorderRadius.circular({radius}),
+                    ),
+                    child: Text(
+                      {label},
+                      style: TextStyle(
+                        color: const {color},
+                        fontSize: {font_size},
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
+def _link(component: Component) -> str:
+    props = component.props
+    text = dart_string(props.get("text", "Learn more"))
+    underline = boolean(props.get("underline"), True)
+    color = flutter_color(props.get("color"), "#a855f7")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    decoration = "TextDecoration.underline" if underline else "TextDecoration.none"
+    return (
+        _positioned(component)
+        + f'''Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      {text},
+                      style: TextStyle(
+                        color: const {color},
+                        fontSize: {font_size},
+                        fontWeight: FontWeight.w600,
+                        decoration: {decoration},
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
+def _alert(component: Component) -> str:
+    props = component.props
+    message = dart_string(props.get("message", "This is an alert message."))
+    background = flutter_color(props.get("background"), "#2a1f4a")
+    color = flutter_color(props.get("color"), "#e0e0e0")
+    accent = flutter_color(props.get("accentColor"), "#fbbf24")
+    font_size = format_number(props.get("fontSize"), 14, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    return (
+        _positioned(component)
+        + f'''Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: const {background},
+                      borderRadius: BorderRadius.circular({radius}),
+                      border: const Border(
+                        left: BorderSide(color: {accent}, width: 4),
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: {accent},
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            {message},
+                            style: TextStyle(
+                              color: const {color},
+                              fontSize: {font_size},
+                              height: 1.35,
+                            ),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
+def _circle(component: Component) -> str:
+    props = component.props
+    background = flutter_color(props.get("background"), "#8a2be2")
+    border_color = flutter_color(props.get("borderColor"), "#a855f7")
+    border_width = number(props.get("borderWidth"), 0, minimum=0)
+    border = (
+        f"\n                      border: Border.all("
+        f"color: const {border_color}, width: {format_number(border_width)}),"
+        if border_width > 0
+        else ""
+    )
+    return (
+        _positioned(component)
+        + f'''Container(
+                    decoration: BoxDecoration(
+                      color: const {background},
+                      shape: BoxShape.circle,{border}
+                    ),
+                  ),
+                ),
+'''
+    )
+
+
 _BUILDERS = {
     "Button": _button,
     "TextField": _text_field,
@@ -547,6 +840,14 @@ _BUILDERS = {
     "Divider": _divider,
     "Icon": _icon,
     "Dropdown": _dropdown,
+    "AppBar": _app_bar,
+    "TextArea": _text_area,
+    "RadioButton": _radio_button,
+    "SearchBar": _search_bar,
+    "Badge": _badge,
+    "Link": _link,
+    "Alert": _alert,
+    "Circle": _circle,
 }
 
 

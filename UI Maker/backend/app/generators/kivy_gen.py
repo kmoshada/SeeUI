@@ -203,10 +203,12 @@ def _label_block(
     halign: str = "left",
     valign: str = "middle",
     bold: bool | None = None,
+    underline: bool | None = None,
     variable: str | None = None,
     indent: str = "        ",
 ) -> str:
     bold_line = f"\n{indent}    bold=True," if bold else ""
+    underline_line = f"\n{indent}    underline=True," if underline else ""
     if variable is None:
         return f'''{indent}label = StyledLabel(
 {indent}    text={text},
@@ -214,7 +216,7 @@ def _label_block(
 {indent}    pos=({format_number(x)}, {_top(y, height)}),
 {indent}    size=({format_number(width)}, {format_number(height)}),
 {indent}    halign="{halign}",
-{indent}    valign="{valign}",{bold_line}
+{indent}    valign="{valign}",{bold_line}{underline_line}
 {indent}    theme_text_color="Custom",
 {indent}    text_color=hex_to_rgba({python_string(color)}),
 {indent}    font_size={font_size},
@@ -229,7 +231,7 @@ def _label_block(
 {indent}    pos=({format_number(x)}, {_top(y, height)}),
 {indent}    size=({format_number(width)}, {format_number(height)}),
 {indent}    halign="{halign}",
-{indent}    valign="{valign}",{bold_line}
+{indent}    valign="{valign}",{bold_line}{underline_line}
 {indent}    theme_text_color="Custom",
 {indent}    text_color=hex_to_rgba({python_string(color)}),
 {indent}    font_size={font_size},
@@ -538,6 +540,278 @@ def _dropdown(component: Component) -> str:
 '''
 
 
+def _app_bar(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    title = python_string(props.get("title", "App title"))
+    background = normalize_hex(props.get("background"), "#1e1e3a")
+    color = normalize_hex(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 20, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    label_block = _label_block(
+        x + 16,
+        y,
+        max(width - 32, 1),
+        height,
+        title,
+        color,
+        font_size,
+        bold=True,
+        variable="appbar_label",
+    )
+    return f'''        # AppBar
+        root.add_widget(Rectangle(
+            fill_color={python_string(background)},
+            radius={radius},
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+        ))
+{label_block}        root.add_widget(appbar_label)
+'''
+
+
+def _text_area(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    placeholder = python_string(props.get("placeholder", "Write a message..."))
+    background = normalize_hex(props.get("background"), "#2a003a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    border = normalize_hex(props.get("borderColor"), "#6a0dad")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    return f'''        # TextArea
+        root.add_widget(MDTextField(
+            hint_text={placeholder},
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+            mode="fill",
+            multiline=True,
+            fill_color=hex_to_rgba({python_string(background)}),
+            text_color_normal=hex_to_rgba({python_string(color)}),
+            line_color_normal=hex_to_rgba({python_string(border)}),
+            font_size={font_size},
+        ))
+'''
+
+
+def _radio_button(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    label = python_string(props.get("label", "Radio option"))
+    checked = boolean(props.get("checked"), True)
+    active_color = normalize_hex(props.get("activeColor"), "#8a2be2")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    box = min(height, width)
+    box_top = y + (height - box) / 2
+    ring_color = active_color if checked else "#6a6a8a"
+    label_x = x + box + 8
+    label_width = max(width - box - 8, 1)
+    label_block = _label_block(
+        label_x,
+        y,
+        label_width,
+        height,
+        label,
+        color,
+        font_size,
+        variable="radio_label",
+    )
+    dot_block = ""
+    if checked:
+        inner = box - 8
+        dot_block = f'''        root.add_widget(Rectangle(
+            fill_color={python_string(active_color)},
+            radius=dp({format_number(inner / 2)}),
+            size_hint=(None, None),
+            pos=({format_number(x + 4)}, {_top(box_top + 4, inner)}),
+            size=(dp({format_number(inner)}), dp({format_number(inner)})),
+        ))
+'''
+    return f'''        # RadioButton
+        root.add_widget(Rectangle(
+            fill_color={python_string(ring_color)},
+            radius=dp({format_number(box / 2)}),
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(box_top, box)}),
+            size=(dp({format_number(box)}), dp({format_number(box)})),
+        ))
+        root.add_widget(Rectangle(
+            fill_color=hex_to_rgba("#0f0f23"),
+            radius=dp({format_number(max(box - 4, 1) / 2)}),
+            size_hint=(None, None),
+            pos=({format_number(x + 2)}, {_top(box_top + 2, box - 4)}),
+            size=(dp({format_number(box - 4)}), dp({format_number(box - 4)})),
+        ))
+{dot_block}{label_block}        root.add_widget(radio_label)
+'''
+
+
+def _search_bar(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    placeholder = python_string(props.get("placeholder", "Search..."))
+    background = normalize_hex(props.get("background"), "#1e1e3a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    border = normalize_hex(props.get("borderColor"), "#3a3a5c")
+    font_size = format_number(props.get("fontSize"), 14, minimum=1)
+    return f'''        # SearchBar
+        root.add_widget(MDTextField(
+            hint_text={placeholder},
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+            mode="fill",
+            fill_color=hex_to_rgba({python_string(background)}),
+            text_color_normal=hex_to_rgba({python_string(color)}),
+            line_color_normal=hex_to_rgba({python_string(border)}),
+            font_size={font_size},
+            padding=[dp(36), 0, 0, 0],
+        ))
+        root.add_widget(FixedIcon(
+            icon="magnify",
+            size_hint=(None, None),
+            pos=({format_number(x + 10)}, {_top(y + (height - 20) / 2, 20)}),
+            size=(dp(20), dp(20)),
+            theme_text_color="Custom",
+            text_color=hex_to_rgba({python_string(color)}),
+            font_size=dp(20),
+        ))
+'''
+
+
+def _badge(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    label = python_string(props.get("label", "New"))
+    background = normalize_hex(props.get("background"), "#8a2be2")
+    color = normalize_hex(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 12, minimum=1)
+    radius = format_number(props.get("borderRadius"), 999, minimum=0)
+    label_block = _label_block(
+        x,
+        y,
+        width,
+        height,
+        label,
+        color,
+        font_size,
+        halign="center",
+        bold=True,
+        variable="badge_label",
+    )
+    return f'''        # Badge
+        root.add_widget(Rectangle(
+            fill_color={python_string(background)},
+            radius=dp({radius}),
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+        ))
+{label_block}        root.add_widget(badge_label)
+'''
+
+
+def _link(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    text = python_string(props.get("text", "Learn more"))
+    underline = boolean(props.get("underline"), True)
+    color = normalize_hex(props.get("color"), "#a855f7")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    return (
+        "        # Link\n"
+        + _label_block(
+            x,
+            y,
+            width,
+            height,
+            text,
+            color,
+            font_size,
+            bold=True,
+            underline=underline,
+        )
+    )
+
+
+def _alert(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    message = python_string(props.get("message", "This is an alert message."))
+    background = normalize_hex(props.get("background"), "#2a1f4a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    accent = normalize_hex(props.get("accentColor"), "#fbbf24")
+    font_size = format_number(props.get("fontSize"), 14, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    label_block = _label_block(
+        x + 18,
+        y,
+        max(width - 30, 1),
+        height,
+        message,
+        color,
+        font_size,
+        variable="alert_label",
+    )
+    return f'''        # Alert
+        root.add_widget(Rectangle(
+            fill_color={python_string(background)},
+            radius=dp({radius}),
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+        ))
+        root.add_widget(Rectangle(
+            fill_color={python_string(accent)},
+            radius=dp(2),
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(4)}, {format_number(height)}),
+        ))
+{label_block}        root.add_widget(alert_label)
+'''
+
+
+def _circle(component: Component) -> str:
+    x, y, width, height = _geometry(component)
+    props = component.props
+    background = normalize_hex(props.get("background"), "#8a2be2")
+    border_color = normalize_hex(props.get("borderColor"), "#a855f7")
+    border_width = min(number(props.get("borderWidth"), 0, minimum=0), min(width, height) / 2)
+    radius = format_number(min(width, height) / 2)
+    if border_width > 0:
+        inner_w = max(width - border_width * 2, 1)
+        inner_h = max(height - border_width * 2, 1)
+        inner_radius = format_number(min(inner_w, inner_h) / 2)
+        return f'''        # Circle
+        root.add_widget(Rectangle(
+            fill_color={python_string(border_color)},
+            radius=dp({radius}),
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+        ))
+        root.add_widget(Rectangle(
+            fill_color={python_string(background)},
+            radius=dp({inner_radius}),
+            size_hint=(None, None),
+            pos=({format_number(x + border_width)}, {_top(y + border_width, inner_h)}),
+            size=({format_number(inner_w)}, {format_number(inner_h)}),
+        ))
+'''
+    return f'''        # Circle
+        root.add_widget(Rectangle(
+            fill_color={python_string(background)},
+            radius=dp({radius}),
+            size_hint=(None, None),
+            pos=({format_number(x)}, {_top(y, height)}),
+            size=({format_number(width)}, {format_number(height)}),
+        ))
+'''
+
+
 _BUILDERS = {
     "Button": _button,
     "TextField": _text_field,
@@ -554,6 +828,14 @@ _BUILDERS = {
     "Divider": _divider,
     "Icon": _icon,
     "Dropdown": _dropdown,
+    "AppBar": _app_bar,
+    "TextArea": _text_area,
+    "RadioButton": _radio_button,
+    "SearchBar": _search_bar,
+    "Badge": _badge,
+    "Link": _link,
+    "Alert": _alert,
+    "Circle": _circle,
 }
 
 

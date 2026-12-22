@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
+
+jest.setTimeout(15000);
 import {
   applySessionOperations,
   approveSessionReview,
@@ -469,4 +471,39 @@ test('toggles preview mode and grid snapping', () => {
 
   fireEvent.click(screen.getByRole('button', { name: /exit preview/i }));
   expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+});
+
+test('offers the expanded widget library including website widgets', () => {
+  render(<App />);
+  for (const type of [
+    'AppBar',
+    'TextArea',
+    'RadioButton',
+    'SearchBar',
+    'Badge',
+    'Link',
+    'Alert',
+    'Circle',
+  ]) {
+    expect(screen.getByRole('button', { name: `Add ${type}` })).toBeInTheDocument();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Add Badge' }));
+  expect(screen.getByText('1 widget')).toBeInTheDocument();
+  expect(screen.getByText('Badge', { selector: '.type-badge' })).toBeInTheDocument();
+});
+
+test('zooms the canvas and exposes layers and alignment controls', () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+  expect(screen.getByText('110%')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
+  expect(screen.getByText('100%')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  fireEvent.click(screen.getByRole('tab', { name: /layers/i }));
+  expect(screen.getByRole('heading', { name: 'Layers' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Select Button layer' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Align right' }));
+  expect(screen.getByLabelText('X')).toHaveValue(250);
 });

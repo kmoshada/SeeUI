@@ -6,12 +6,18 @@ code for **Kivy**, **React**, **Flutter**, or **Flet**.
 
 ## Features
 
-- **Drag & drop toolbox** — 15 widget types: Button, TextField, Label,
-  Rectangle, Switch, Checkbox, Slider, ProgressBar, Image, Card,
-  FloatingActionButton, Avatar, Divider, Icon, and Dropdown. Drag a tile onto
-  the canvas (or press `+` to add at the center).
-- **Freeform canvas** — drag to move, corner handle to resize, snap-free absolute
-  positioning shared by every code target.
+- **Drag & drop toolbox** — 23 widget types: Button, TextField, TextArea,
+  Label, Rectangle, Circle, Switch, Checkbox, RadioButton, Slider, ProgressBar,
+  Image, Card, FloatingActionButton, Avatar, Divider, Icon, Dropdown, AppBar,
+  SearchBar, Badge, Link, and Alert. Drag a tile onto the canvas (or press `+`
+  to add at the center).
+- **Figma-like canvas** — drag to move, corner handle to resize, snap-free
+  absolute positioning shared by every code target. Zoom from 25% to 200% with
+  the canvas zoom controls, `Fit` to screen, `Ctrl/Cmd` + mouse wheel,
+  `Ctrl/Cmd` + `+`/`-`, or `Ctrl/Cmd + 0` to reset.
+- **Layers & alignment** — switch the left sidebar to **Layers** to select,
+  reorder, or delete widgets, and use the align-to-canvas buttons in the
+  Inspector.
 - **Any canvas size** — set width/height from 100 to 10000 px in the canvas
   size bar and click **Apply**, or pick a preset (mobile portrait/landscape,
   tablet, desktop, widescreen). Widgets and generated code follow the size.

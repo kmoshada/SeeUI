@@ -6,6 +6,8 @@ export const MIN_CANVAS_SIZE = 100;
 export const MAX_CANVAS_SIZE = 10000;
 export const MIN_SIZE = 24;
 export const SNAP_GRID = 8;
+export const MIN_ZOOM = 0.25;
+export const MAX_ZOOM = 2;
 
 export const CANVAS_PRESETS = [
   { id: 'mobile_portrait', label: 'Mobile portrait', width: 390, height: 844 },
@@ -235,6 +237,94 @@ export const COMPONENT_DEFAULTS = {
       borderColor: '#3a3a5c',
       borderRadius: 8,
       fontSize: 14,
+    },
+  },
+  AppBar: {
+    width: 320,
+    height: 64,
+    props: {
+      title: 'App title',
+      background: '#1e1e3a',
+      color: '#ffffff',
+      fontSize: 20,
+      borderRadius: 12,
+    },
+  },
+  TextArea: {
+    width: 240,
+    height: 120,
+    props: {
+      placeholder: 'Write a message...',
+      background: '#2a003a',
+      color: '#e0e0e0',
+      borderColor: '#6a0dad',
+      fontSize: 15,
+      borderRadius: 8,
+    },
+  },
+  RadioButton: {
+    width: 160,
+    height: 36,
+    props: {
+      label: 'Radio option',
+      checked: true,
+      activeColor: '#8a2be2',
+      color: '#e0e0e0',
+      fontSize: 15,
+    },
+  },
+  SearchBar: {
+    width: 240,
+    height: 44,
+    props: {
+      placeholder: 'Search...',
+      background: '#1e1e3a',
+      color: '#e0e0e0',
+      borderColor: '#3a3a5c',
+      fontSize: 14,
+      borderRadius: 999,
+    },
+  },
+  Badge: {
+    width: 72,
+    height: 28,
+    props: {
+      label: 'New',
+      background: '#8a2be2',
+      color: '#ffffff',
+      fontSize: 12,
+      borderRadius: 999,
+    },
+  },
+  Link: {
+    width: 120,
+    height: 28,
+    props: {
+      text: 'Learn more',
+      color: '#a855f7',
+      fontSize: 15,
+      underline: true,
+    },
+  },
+  Alert: {
+    width: 280,
+    height: 64,
+    props: {
+      message: 'This is an alert message.',
+      background: '#2a1f4a',
+      color: '#e0e0e0',
+      accentColor: '#fbbf24',
+      fontSize: 14,
+      borderRadius: 12,
+    },
+  },
+  Circle: {
+    width: 96,
+    height: 96,
+    props: {
+      background: '#8a2be2',
+      borderColor: '#a855f7',
+      borderWidth: 0,
     },
   },
 };

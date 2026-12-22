@@ -607,6 +607,307 @@ def _dropdown(component: Component) -> str:
 '''
 
 
+def _app_bar(component: Component) -> str:
+    props = component.props
+    title = js_string(props.get("title", "App title"))
+    background = normalize_hex(props.get("background"), "#1e1e3a")
+    color = normalize_hex(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 20, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    pairs = [
+        *_base_style(component),
+        ("display", '"flex"'),
+        ("alignItems", '"center"'),
+        ("background", js_string(background)),
+        ("color", js_string(color)),
+        ("fontSize", font_size),
+        ("fontWeight", "700"),
+        ("borderRadius", radius),
+        ("padding", '"0 16px"'),
+        ("overflow", '"hidden"'),
+        ("pointerEvents", '"none"'),
+    ]
+    return f'''      {{/* AppBar */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      >
+        <span
+          style={{{{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}}}
+        >
+          {{{title}}}
+        </span>
+      </div>
+'''
+
+
+def _text_area(component: Component) -> str:
+    props = component.props
+    placeholder = js_string(props.get("placeholder", "Write a message..."))
+    pairs = [
+        *_base_style(component),
+        ("background", js_string(normalize_hex(props.get("background"), "#2a003a"))),
+        ("color", js_string(normalize_hex(props.get("color"), "#e0e0e0"))),
+        ("border", f'"1px solid {normalize_hex(props.get("borderColor"), "#6a0dad")}"'),
+        ("borderRadius", format_number(props.get("borderRadius"), 8, minimum=0)),
+        ("padding", '"10px 12px"'),
+        ("fontSize", format_number(props.get("fontSize"), 15, minimum=1)),
+        ("fontFamily", '"inherit"'),
+        ("outline", '"none"'),
+        ("resize", '"none"'),
+    ]
+    return f'''      {{/* TextArea */}}
+      <textarea
+        readOnly
+        placeholder={{{placeholder}}}
+{_style(pairs)}
+      />
+'''
+
+
+def _radio_button(component: Component) -> str:
+    props = component.props
+    label = js_string(props.get("label", "Radio option"))
+    checked = boolean(props.get("checked"), True)
+    active_color = normalize_hex(props.get("activeColor"), "#8a2be2")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    pairs = [
+        *_base_style(component),
+        ("display", '"flex"'),
+        ("alignItems", '"center"'),
+        ("gap", "8"),
+        ("color", js_string(color)),
+        ("fontSize", font_size),
+        ("fontFamily", '"inherit"'),
+        ("overflow", '"hidden"'),
+        ("pointerEvents", '"none"'),
+    ]
+    dot = (
+        f'''
+          <span
+            style={{{{
+              width: "0.52em",
+              height: "0.52em",
+              borderRadius: "50%",
+              background: "{active_color}",
+            }}}}
+          />'''
+        if checked
+        else ""
+    )
+    return f'''      {{/* RadioButton */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      >
+        <span
+          style={{{{
+            width: "1.15em",
+            height: "1.15em",
+            flexShrink: 0,
+            borderRadius: "50%",
+            border: "2px solid {active_color if checked else "#6a6a8a"}",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxSizing: "border-box",
+          }}}}
+        >{dot}
+        </span>
+        <span
+          style={{{{
+            overflow: "hidden",
+            whiteSpace: "nowrap",
+            textOverflow: "ellipsis",
+          }}}}
+        >
+          {{{label}}}
+        </span>
+      </div>
+'''
+
+
+def _search_bar(component: Component) -> str:
+    props = component.props
+    placeholder = js_string(props.get("placeholder", "Search..."))
+    path = svg_icon_path("search")
+    pairs = [
+        *_base_style(component),
+        ("display", '"flex"'),
+        ("alignItems", '"center"'),
+        ("gap", "8"),
+        ("background", js_string(normalize_hex(props.get("background"), "#1e1e3a"))),
+        ("color", js_string(normalize_hex(props.get("color"), "#e0e0e0"))),
+        ("border", f'"1px solid {normalize_hex(props.get("borderColor"), "#3a3a5c")}"'),
+        ("borderRadius", format_number(props.get("borderRadius"), 999, minimum=0)),
+        ("padding", '"0 12px"'),
+        ("fontSize", format_number(props.get("fontSize"), 14, minimum=1)),
+        ("fontFamily", '"inherit"'),
+        ("overflow", '"hidden"'),
+        ("pointerEvents", '"none"'),
+    ]
+    return f'''      {{/* SearchBar */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      >
+        <svg
+          width="1.1em"
+          height="1.1em"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+          style={{{{ flexShrink: 0, opacity: 0.75 }}}}
+        >
+          <path d={{{js_string(path)}}} />
+        </svg>
+        <span
+          style={{{{
+            overflow: "hidden",
+            whiteSpace: "nowrap",
+            textOverflow: "ellipsis",
+            opacity: 0.7,
+          }}}}
+        >
+          {{{placeholder}}}
+        </span>
+      </div>
+'''
+
+
+def _badge(component: Component) -> str:
+    props = component.props
+    label = js_string(props.get("label", "New"))
+    pairs = [
+        *_base_style(component),
+        ("display", '"flex"'),
+        ("alignItems", '"center"'),
+        ("justifyContent", '"center"'),
+        ("background", js_string(normalize_hex(props.get("background"), "#8a2be2"))),
+        ("color", js_string(normalize_hex(props.get("color"), "#ffffff"))),
+        ("fontSize", format_number(props.get("fontSize"), 12, minimum=1)),
+        ("fontWeight", "700"),
+        ("borderRadius", format_number(props.get("borderRadius"), 999, minimum=0)),
+        ("padding", '"0 8px"'),
+        ("overflow", '"hidden"'),
+        ("whiteSpace", '"nowrap"'),
+        ("pointerEvents", '"none"'),
+    ]
+    return f'''      {{/* Badge */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      >
+        {{{label}}}
+      </div>
+'''
+
+
+def _link(component: Component) -> str:
+    props = component.props
+    text = js_string(props.get("text", "Learn more"))
+    underline = boolean(props.get("underline"), True)
+    pairs = [
+        *_base_style(component),
+        ("display", '"flex"'),
+        ("alignItems", '"center"'),
+        ("color", js_string(normalize_hex(props.get("color"), "#a855f7"))),
+        ("fontSize", format_number(props.get("fontSize"), 15, minimum=1)),
+        ("fontWeight", "600"),
+        ("textDecoration", '"underline"' if underline else '"none"'),
+        ("overflow", '"hidden"'),
+        ("whiteSpace", '"nowrap"'),
+        ("textOverflow", '"ellipsis"'),
+        ("pointerEvents", '"none"'),
+    ]
+    return f'''      {{/* Link */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      >
+        {{{text}}}
+      </div>
+'''
+
+
+def _alert(component: Component) -> str:
+    props = component.props
+    message = js_string(props.get("message", "This is an alert message."))
+    background = normalize_hex(props.get("background"), "#2a1f4a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    accent = normalize_hex(props.get("accentColor"), "#fbbf24")
+    pairs = [
+        *_base_style(component),
+        ("display", '"flex"'),
+        ("alignItems", '"center"'),
+        ("gap", "10"),
+        ("background", js_string(background)),
+        ("color", js_string(color)),
+        ("borderLeft", js_string(f"4px solid {accent}")),
+        ("borderRadius", format_number(props.get("borderRadius"), 12, minimum=0)),
+        ("padding", '"0 12px"'),
+        ("fontSize", format_number(props.get("fontSize"), 14, minimum=1)),
+        ("lineHeight", "1.35"),
+        ("overflow", '"hidden"'),
+        ("pointerEvents", '"none"'),
+    ]
+    return f'''      {{/* Alert */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      >
+        <span
+          style={{{{
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            background: {js_string(accent)},
+            flexShrink: 0,
+          }}}}
+        />
+        <span
+          style={{{{
+            overflow: "hidden",
+            display: "-webkit-box",
+            WebkitLineClamp: 3,
+            WebkitBoxOrient: "vertical",
+          }}}}
+        >
+          {{{message}}}
+        </span>
+      </div>
+'''
+
+
+def _circle(component: Component) -> str:
+    props = component.props
+    border_width = number(props.get("borderWidth"), 0, minimum=0)
+    border_color = normalize_hex(props.get("borderColor"), "#a855f7")
+    border = (
+        js_string(f"{format_number(border_width)}px solid {border_color}")
+        if border_width > 0
+        else '"none"'
+    )
+    pairs = [
+        *_base_style(component),
+        ("background", js_string(normalize_hex(props.get("background"), "#8a2be2"))),
+        ("border", border),
+        ("borderRadius", '"50%"'),
+        ("pointerEvents", '"none"'),
+    ]
+    return f'''      {{/* Circle */}}
+      <div
+        key={{{js_string(component.id)}}}
+{_style(pairs)}
+      />
+'''
+
+
 _BUILDERS = {
     "Button": _button,
     "TextField": _text_field,
@@ -623,6 +924,14 @@ _BUILDERS = {
     "Divider": _divider,
     "Icon": _icon,
     "Dropdown": _dropdown,
+    "AppBar": _app_bar,
+    "TextArea": _text_area,
+    "RadioButton": _radio_button,
+    "SearchBar": _search_bar,
+    "Badge": _badge,
+    "Link": _link,
+    "Alert": _alert,
+    "Circle": _circle,
 }
 
 

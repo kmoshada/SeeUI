@@ -156,6 +156,86 @@ ALL_WIDGETS = [
             "fontSize": 14,
         },
     ),
+    (
+        "AppBar",
+        {
+            "title": "Dashboard",
+            "background": "#1e1e3a",
+            "color": "#ffffff",
+            "fontSize": 20,
+            "borderRadius": 12,
+        },
+    ),
+    (
+        "TextArea",
+        {
+            "placeholder": "Message",
+            "background": "#2a003a",
+            "color": "#e0e0e0",
+            "borderColor": "#6a0dad",
+            "fontSize": 15,
+            "borderRadius": 8,
+        },
+    ),
+    (
+        "RadioButton",
+        {
+            "label": "Remember",
+            "checked": True,
+            "activeColor": "#8a2be2",
+            "color": "#e0e0e0",
+            "fontSize": 15,
+        },
+    ),
+    (
+        "SearchBar",
+        {
+            "placeholder": "Search docs",
+            "background": "#1e1e3a",
+            "color": "#e0e0e0",
+            "borderColor": "#3a3a5c",
+            "fontSize": 14,
+            "borderRadius": 999,
+        },
+    ),
+    (
+        "Badge",
+        {
+            "label": "New",
+            "background": "#8a2be2",
+            "color": "#ffffff",
+            "fontSize": 12,
+            "borderRadius": 999,
+        },
+    ),
+    (
+        "Link",
+        {
+            "text": "Learn more",
+            "color": "#a855f7",
+            "fontSize": 15,
+            "underline": True,
+        },
+    ),
+    (
+        "Alert",
+        {
+            "message": "Heads up",
+            "background": "#2a1f4a",
+            "color": "#e0e0e0",
+            "accentColor": "#fbbf24",
+            "fontSize": 14,
+            "borderRadius": 12,
+        },
+    ),
+    (
+        "Circle",
+        {
+            "background": "#00ff00",
+            "borderColor": "#ffffff",
+            "borderWidth": 2,
+        },
+    ),
 ]
 
 ALL_COMPONENTS = [
@@ -255,6 +335,14 @@ def test_kivy_generator_supports_all_widgets():
         "FixedIcon(",
         "Spinner(",
         "show_off=False",
+        "multiline=True",
+        "# AppBar",
+        "# RadioButton",
+        "# SearchBar",
+        "# Badge",
+        "# Link",
+        "# Alert",
+        "# Circle",
     ):
         assert snippet in code
     assert code.count("# FloatingActionButton") == 1
@@ -289,7 +377,23 @@ def test_react_generator_supports_all_widgets():
     code = generate_react(ALL_COMPONENTS)["App.jsx"]
     for widget_type in (name for name, _ in ALL_WIDGETS):
         assert f"/* {widget_type} */" in code
-    for snippet in ("<select", "<img", "<svg", "objectFit", "WebkitLineClamp", "onError"):
+    for snippet in (
+        "<select",
+        "<img",
+        "<svg",
+        "objectFit",
+        "WebkitLineClamp",
+        "onError",
+        "<textarea",
+        "textDecoration",
+        "/* AppBar */",
+        "/* RadioButton */",
+        "/* SearchBar */",
+        "/* Badge */",
+        "/* Link */",
+        "/* Alert */",
+        "/* Circle */",
+    ):
         assert snippet in code
 
 
@@ -320,6 +424,14 @@ def test_flutter_generator_supports_all_widgets():
         "BoxShape.circle",
         "Divider(",
         "DropdownButton<String>(",
+        "Radio<bool>(",
+        "Icons.search",
+        "TextDecoration.underline",
+        "TextArea",
+        "AppBar",
+        "Badge",
+        "Link",
+        "Alert",
     ):
         assert snippet in code
 
@@ -347,6 +459,10 @@ def test_flet_generator_supports_all_widgets():
         "ft.Icon(",
         "ft.Dropdown(",
         "ft.OutlineInputBorder(",
+        "ft.RadioGroup(",
+        "ft.Icons.SEARCH",
+        "ft.TextDecoration.UNDERLINE",
+        "ft.FontWeight.W_600",
     ):
         assert snippet in code
 

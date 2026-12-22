@@ -8,6 +8,7 @@ import {
 } from '@dnd-kit/core';
 import { Canvas } from './Canvas';
 import { CodeViewer } from './CodeViewer';
+import { LayersPanel } from './LayersPanel';
 import { LiveBar, ReviewBanner } from './LiveBar';
 import { ProjectsModal } from './ProjectsModal';
 import { PropertiesPanel } from './PropertiesPanel';
@@ -27,6 +28,8 @@ import {
   COMPONENT_DEFAULTS,
   DEFAULT_CANVAS_HEIGHT,
   DEFAULT_CANVAS_WIDTH,
+  MAX_ZOOM,
+  MIN_ZOOM,
   SNAP_GRID,
   TARGETS,
   clampCanvasSize,
@@ -94,6 +97,8 @@ export default function Editor() {
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [activeModal, setActiveModal] = useState(null);
   const [isArchiving, setIsArchiving] = useState(false);
+  const [leftTab, setLeftTab] = useState('widgets');
+  const [zoom, setZoom] = useState(1);
 
   const applyLiveSnapshot = useCallback(
     (snapshot) => {
@@ -268,6 +273,11 @@ export default function Editor() {
     [canvasHeight, canvasWidth, isLive, sendOperations, setCanvasSize]
   );
 
+  const handleZoomChange = useCallback((value) => {
+    if (!Number.isFinite(value)) return;
+    setZoom(clamp(Math.round(value * 100) / 100, MIN_ZOOM, MAX_ZOOM));
+  }, []);
+
   const handleUndo = useCallback(() => {
     if (!isLive) undo();
   }, [isLive, undo]);
@@ -309,11 +319,12 @@ export default function Editor() {
         const defaults = COMPONENT_DEFAULTS[type];
         if (!defaults) return;
 
+        const safeZoom = zoom > 0 ? zoom : 1;
         let pointerX = canvasWidth / 2;
         let pointerY = canvasHeight / 2;
         if (typeof activatorEvent?.clientX === 'number' && over.rect) {
-          pointerX = activatorEvent.clientX + delta.x - over.rect.left;
-          pointerY = activatorEvent.clientY + delta.y - over.rect.top;
+          pointerX = (activatorEvent.clientX + delta.x - over.rect.left) / safeZoom;
+          pointerY = (activatorEvent.clientY + delta.y - over.rect.top) / safeZoom;
         }
 
         let x = pointerX - defaults.width / 2;
@@ -331,8 +342,17 @@ export default function Editor() {
       if (data?.source === 'canvas') {
         const component = components.find((item) => item.id === active.id);
         if (!component) return;
-        let x = clamp(component.x + delta.x, 0, canvasWidth - component.width);
-        let y = clamp(component.y + delta.y, 0, canvasHeight - component.height);
+        const safeZoom = zoom > 0 ? zoom : 1;
+        let x = clamp(
+          component.x + delta.x / safeZoom,
+          0,
+          canvasWidth - component.width
+        );
+        let y = clamp(
+          component.y + delta.y / safeZoom,
+          0,
+          canvasHeight - component.height
+        );
         if (snapEnabled) {
           x = clamp(snapToGrid(x, SNAP_GRID), 0, canvasWidth - component.width);
           y = clamp(snapToGrid(y, SNAP_GRID), 0, canvasHeight - component.height);
@@ -347,6 +367,7 @@ export default function Editor() {
       handleAddComponent,
       handleMoveComponent,
       snapEnabled,
+      zoom,
     ]
   );
 
@@ -491,6 +512,21 @@ export default function Editor() {
         handleDuplicate(selectedId);
         return;
       }
+      if (mod && (event.key === '=' || event.key === '+')) {
+        event.preventDefault();
+        handleZoomChange(zoom + 0.1);
+        return;
+      }
+      if (mod && event.key === '-') {
+        event.preventDefault();
+        handleZoomChange(zoom - 0.1);
+        return;
+      }
+      if (mod && event.key === '0') {
+        event.preventDefault();
+        handleZoomChange(1);
+        return;
+      }
       if (event.key === 'Delete' || event.key === 'Backspace') {
         if (!selectedId) return;
         event.preventDefault();
@@ -532,10 +568,12 @@ export default function Editor() {
     handleDelete,
     handleDuplicate,
     handleMoveComponent,
+    handleZoomChange,
     isLive,
     redo,
     selectedId,
     undo,
+    zoom,
   ]);
 
   const fileCount = Object.keys(files).length;
@@ -587,7 +625,43 @@ export default function Editor() {
         <div className={`editor-body${isPreview ? ' is-preview' : ''}`}>
           {!isPreview && (
             <aside className="sidebar sidebar-left">
-              <Toolbox onAdd={handleAddFromToolbox} />
+              <div className="panel-tabs" role="tablist" aria-label="Library">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === 'widgets'}
+                  className={`panel-tab${leftTab === 'widgets' ? ' is-active' : ''}`}
+                  onClick={() => setLeftTab('widgets')}
+                >
+                  Widgets
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === 'layers'}
+                  className={`panel-tab${leftTab === 'layers' ? ' is-active' : ''}`}
+                  onClick={() => setLeftTab('layers')}
+                >
+                  Layers
+                  {components.length > 0 && (
+                    <span className="tab-count">{components.length}</span>
+                  )}
+                </button>
+              </div>
+              <div className="panel-body">
+                {leftTab === 'widgets' ? (
+                  <Toolbox onAdd={handleAddFromToolbox} />
+                ) : (
+                  <LayersPanel
+                    components={components}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onBringForward={handleBringForward}
+                    onSendBackward={handleSendBackward}
+                    onDelete={handleDelete}
+                  />
+                )}
+              </div>
             </aside>
           )}
 
@@ -602,6 +676,8 @@ export default function Editor() {
             preview={isPreview}
             snapToGrid={snapEnabled}
             onSnapToGridChange={setSnapEnabled}
+            zoom={zoom}
+            onZoomChange={handleZoomChange}
           />
 
           {!isPreview && (
@@ -685,7 +761,7 @@ export default function Editor() {
             ? 'Preview mode · click Exit preview to keep editing'
             : isLive
               ? 'Live session · changes sync in real time'
-              : 'Del remove · Ctrl+D duplicate · Ctrl+Z undo · Arrows nudge'}
+              : 'Del remove · Ctrl+D duplicate · Ctrl+Z undo · Arrows nudge · Ctrl+scroll zoom'}
         </span>
       </footer>
 

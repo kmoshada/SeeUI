@@ -401,6 +401,217 @@ def _dropdown(component: Component) -> str:
 '''
 
 
+def _app_bar(component: Component) -> str:
+    props = component.props
+    title = python_string(props.get("title", "App title"))
+    background = normalize_hex(props.get("background"), "#1e1e3a")
+    color = normalize_hex(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 20, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    return f'''                ft.Container(
+                    {_box(component)},
+                    bgcolor={python_string(background)},
+                    border_radius={radius},
+                    padding=16,
+                    alignment=ft.Alignment.CENTER_LEFT,
+                    content=ft.Text(
+                        {title},
+                        color={python_string(color)},
+                        size={font_size},
+                        weight=ft.FontWeight.BOLD,
+                        no_wrap=True,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                ),
+'''
+
+
+def _text_area(component: Component) -> str:
+    props = component.props
+    placeholder = python_string(props.get("placeholder", "Write a message..."))
+    background = normalize_hex(props.get("background"), "#2a003a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    border = normalize_hex(props.get("borderColor"), "#6a0dad")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    radius = format_number(props.get("borderRadius"), 8, minimum=0)
+    border_expr = _text_field_border(border, radius)
+    return f'''                ft.TextField(
+                    {_box(component)},
+                    hint_text={placeholder},
+                    text_size={font_size},
+                    color={python_string(color)},
+                    bgcolor={python_string(background)},
+                    filled=True,
+                    fill_color={python_string(background)},
+                    multiline=True,
+                    min_lines=3,
+                    max_lines=10,
+                    border={border_expr},
+                    focused_border_color={python_string(border)},
+                ),
+'''
+
+
+def _radio_button(component: Component) -> str:
+    props = component.props
+    label = python_string(props.get("label", "Radio option"))
+    checked = boolean(props.get("checked"), True)
+    active_color = normalize_hex(props.get("activeColor"), "#8a2be2")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    group_value = python_string("1" if checked else "0")
+    return f'''                ft.RadioGroup(
+                    {_box(component)},
+                    value={group_value},
+                    content=ft.Row(
+                        spacing=0,
+                        controls=[
+                            ft.Radio(
+                                value="1",
+                                label={label},
+                                active_color={python_string(active_color)},
+                                label_style=ft.TextStyle(
+                                    color={python_string(color)},
+                                    size={font_size},
+                                ),
+                            ),
+                        ],
+                    ),
+                ),
+'''
+
+
+def _search_bar(component: Component) -> str:
+    props = component.props
+    placeholder = python_string(props.get("placeholder", "Search..."))
+    background = normalize_hex(props.get("background"), "#1e1e3a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    border = normalize_hex(props.get("borderColor"), "#3a3a5c")
+    font_size = format_number(props.get("fontSize"), 14, minimum=1)
+    radius = format_number(props.get("borderRadius"), 999, minimum=0)
+    border_expr = _text_field_border(border, radius)
+    return f'''                ft.TextField(
+                    {_box(component)},
+                    hint_text={placeholder},
+                    text_size={font_size},
+                    color={python_string(color)},
+                    bgcolor={python_string(background)},
+                    filled=True,
+                    fill_color={python_string(background)},
+                    prefix_icon=ft.Icons.SEARCH,
+                    border={border_expr},
+                    focused_border_color={python_string(border)},
+                ),
+'''
+
+
+def _badge(component: Component) -> str:
+    props = component.props
+    label = python_string(props.get("label", "New"))
+    background = normalize_hex(props.get("background"), "#8a2be2")
+    color = normalize_hex(props.get("color"), "#ffffff")
+    font_size = format_number(props.get("fontSize"), 12, minimum=1)
+    radius = format_number(props.get("borderRadius"), 999, minimum=0)
+    return f'''                ft.Container(
+                    {_box(component)},
+                    bgcolor={python_string(background)},
+                    border_radius={radius},
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Text(
+                        {label},
+                        color={python_string(color)},
+                        size={font_size},
+                        weight=ft.FontWeight.BOLD,
+                        no_wrap=True,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                ),
+'''
+
+
+def _link(component: Component) -> str:
+    props = component.props
+    text = python_string(props.get("text", "Learn more"))
+    underline = boolean(props.get("underline"), True)
+    color = normalize_hex(props.get("color"), "#a855f7")
+    font_size = format_number(props.get("fontSize"), 15, minimum=1)
+    decoration = (
+        "ft.TextDecoration.UNDERLINE" if underline else "ft.TextDecoration.NONE"
+    )
+    return f'''                ft.Container(
+                    {_box(component)},
+                    alignment=ft.Alignment.CENTER_LEFT,
+                    content=ft.Text(
+                        {text},
+                        color={python_string(color)},
+                        size={font_size},
+                        weight=ft.FontWeight.W_600,
+                        style=ft.TextStyle(decoration={decoration}),
+                        no_wrap=True,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                ),
+'''
+
+
+def _alert(component: Component) -> str:
+    props = component.props
+    message = python_string(props.get("message", "This is an alert message."))
+    background = normalize_hex(props.get("background"), "#2a1f4a")
+    color = normalize_hex(props.get("color"), "#e0e0e0")
+    accent = normalize_hex(props.get("accentColor"), "#fbbf24")
+    font_size = format_number(props.get("fontSize"), 14, minimum=1)
+    radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    return f'''                ft.Container(
+                    {_box(component)},
+                    bgcolor={python_string(background)},
+                    border_radius={radius},
+                    padding=12,
+                    alignment=ft.Alignment.CENTER_LEFT,
+                    content=ft.Row(
+                        spacing=10,
+                        controls=[
+                            ft.Container(
+                                width=8,
+                                height=8,
+                                bgcolor={python_string(accent)},
+                                border_radius=4,
+                            ),
+                            ft.Text(
+                                {message},
+                                color={python_string(color)},
+                                size={font_size},
+                                max_lines=3,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                                expand=True,
+                            ),
+                        ],
+                    ),
+                ),
+'''
+
+
+def _circle(component: Component) -> str:
+    _x, _y, width, height = _geometry(component)
+    props = component.props
+    background = normalize_hex(props.get("background"), "#8a2be2")
+    border_color = normalize_hex(props.get("borderColor"), "#a855f7")
+    border_width = number(props.get("borderWidth"), 0, minimum=0)
+    radius = format_number(min(width, height) / 2, minimum=0)
+    border = (
+        f"ft.Border.all({format_number(border_width)}, {python_string(border_color)})"
+        if border_width > 0
+        else "None"
+    )
+    return f'''                ft.Container(
+                    {_box(component)},
+                    bgcolor={python_string(background)},
+                    border_radius={radius},
+                    border={border},
+                ),
+'''
+
+
 _BUILDERS = {
     "Button": _button,
     "TextField": _text_field,
@@ -417,6 +628,14 @@ _BUILDERS = {
     "Divider": _divider,
     "Icon": _icon,
     "Dropdown": _dropdown,
+    "AppBar": _app_bar,
+    "TextArea": _text_area,
+    "RadioButton": _radio_button,
+    "SearchBar": _search_bar,
+    "Badge": _badge,
+    "Link": _link,
+    "Alert": _alert,
+    "Circle": _circle,
 }
 
 
