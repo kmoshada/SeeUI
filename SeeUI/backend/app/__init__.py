@@ -1,1 +1,1 @@
-"""UI Maker backend application package."""
+"""SeeUI backend application package."""

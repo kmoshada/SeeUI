@@ -27,7 +27,7 @@ export function Toolbar({
           <span />
         </div>
         <div>
-          <h1>UI Maker</h1>
+          <h1>SeeUI</h1>
           <p>Visual builder → code</p>
         </div>
       </div>

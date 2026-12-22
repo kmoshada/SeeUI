@@ -122,9 +122,9 @@ afterEach(() => {
   window.history.pushState({}, '', '/');
 });
 
-test('renders the UI Maker editor', () => {
+test('renders the SeeUI editor', () => {
   render(<App />);
-  expect(screen.getByRole('heading', { name: /ui maker/i })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /seeui/i })).toBeInTheDocument();
   expect(screen.getByText(/empty canvas/i)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /generate kivy/i })).toBeInTheDocument();
   expect(screen.queryByRole('status', { name: /live session status/i })).not.toBeInTheDocument();

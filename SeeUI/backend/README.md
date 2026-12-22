@@ -1,4 +1,4 @@
-# UI Maker backend
+# SeeUI backend
 
 FastAPI service that converts a JSON design into source code for Kivy, React,
 Flutter, or Flet, and hosts the live design sessions + self-hosted MCP server.

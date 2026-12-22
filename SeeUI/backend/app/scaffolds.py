@@ -54,7 +54,7 @@ def build_project_files(
         canvas_height=height,
     )
     design = _design_payload(target, components, width, height, name)
-    project_name = (name or "UI Maker App").strip() or "UI Maker App"
+    project_name = (name or "SeeUI App").strip() or "SeeUI App"
 
     if target == "kivy":
         return {
@@ -62,7 +62,7 @@ def build_project_files(
             "requirements.txt": "kivy>=2.3.0\nkivymd>=1.2.0\n",
             "README.md": (
                 f"# {project_name}\n\n"
-                "Generated with UI Maker for Kivy (Python 3 + KivyMD).\n\n"
+                "Generated with SeeUI for Kivy (Python 3 + KivyMD).\n\n"
                 "## Run\n\n"
                 "```bash\n"
                 "python -m venv .venv\n"
@@ -81,7 +81,7 @@ def build_project_files(
             "requirements.txt": "flet>=1.0.0\n",
             "README.md": (
                 f"# {project_name}\n\n"
-                "Generated with UI Maker for Flet (Python).\n\n"
+                "Generated with SeeUI for Flet (Python).\n\n"
                 "## Run\n\n"
                 "```bash\n"
                 "python -m venv .venv\n"
@@ -164,7 +164,7 @@ def build_project_files(
             ".gitignore": "node_modules\ndist\n",
             "README.md": (
                 f"# {project_name}\n\n"
-                "Generated with UI Maker for React (Vite).\n\n"
+                "Generated with SeeUI for React (Vite).\n\n"
                 "## Run\n\n"
                 "```bash\n"
                 "npm install\n"
@@ -179,7 +179,7 @@ def build_project_files(
     return {
         "pubspec.yaml": (
             "name: ui_maker_app\n"
-            "description: UI generated with UI Maker for Flutter.\n"
+            "description: UI generated with SeeUI for Flutter.\n"
             "publish_to: 'none'\n"
             "version: 1.0.0+1\n\n"
             "environment:\n"
@@ -194,7 +194,7 @@ def build_project_files(
         ".gitignore": ".dart_tool/\nbuild/\n.packages\n",
         "README.md": (
             f"# {project_name}\n\n"
-            "Generated with UI Maker for Flutter.\n\n"
+            "Generated with SeeUI for Flutter.\n\n"
             "## Run\n\n"
             "```bash\n"
             "flutter pub get\n"

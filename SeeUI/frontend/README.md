@@ -1,6 +1,6 @@
-# UI Maker frontend
+# SeeUI frontend
 
-React editor for the UI Maker visual app builder. Drag widgets onto a
+React editor for the SeeUI visual app builder. Drag widgets onto a
 configurable canvas (default 390 × 844), edit their properties, and generate
 code for **Kivy**, **React**, **Flutter**, or **Flet**.
 

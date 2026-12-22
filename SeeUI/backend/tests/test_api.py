@@ -26,7 +26,7 @@ def test_health():
 def test_root():
     response = client.get("/")
     assert response.status_code == 200
-    assert response.json()["message"] == "UI Maker backend is running"
+    assert response.json()["message"] == "SeeUI backend is running"
 
 
 def test_generate_all_targets():
