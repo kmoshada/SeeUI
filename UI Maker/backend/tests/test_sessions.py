@@ -68,7 +68,7 @@ def test_widget_catalog():
         for preset in canvas["presets"]
     )
     assert data["widget_types"] == list(WIDGET_SPECS)
-    assert len(data["widget_types"]) == 15
+    assert len(data["widget_types"]) == 23
     assert [target["id"] for target in data["targets"]] == [
         "kivy",
         "react",
@@ -77,6 +77,8 @@ def test_widget_catalog():
     ]
     assert data["widgets"]["Button"]["default_props"]["label"] == "Button"
     assert data["widgets"]["Dropdown"]["fields"]["options"] == "list"
+    assert data["widgets"]["AppBar"]["default_props"]["title"] == "App title"
+    assert data["widgets"]["Circle"]["fields"]["borderWidth"] == "number"
     assert "add" in data["icons"]
 
 

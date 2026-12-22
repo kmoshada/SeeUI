@@ -60,6 +60,14 @@ def test_generate_accepts_new_widget_types():
         {"id": "s9", "type": "Divider", "props": {}},
         {"id": "s10", "type": "Icon", "props": {"icon": "home"}},
         {"id": "s11", "type": "Dropdown", "props": {"options": ["A", "B"]}},
+        {"id": "s12", "type": "AppBar", "props": {"title": "Home"}},
+        {"id": "s13", "type": "TextArea", "props": {"placeholder": "Notes"}},
+        {"id": "s14", "type": "RadioButton", "props": {"label": "Yes"}},
+        {"id": "s15", "type": "SearchBar", "props": {"placeholder": "Find"}},
+        {"id": "s16", "type": "Badge", "props": {"label": "New"}},
+        {"id": "s17", "type": "Link", "props": {"text": "Docs"}},
+        {"id": "s18", "type": "Alert", "props": {"message": "Heads up"}},
+        {"id": "s19", "type": "Circle", "props": {"borderWidth": 2}},
     ]
     for target in ("kivy", "react", "flutter", "flet"):
         response = client.post(

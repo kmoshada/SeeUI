@@ -16,6 +16,7 @@ export function CanvasItem({
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
   gridSize = 1,
+  zoom = 1,
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: component.id,
@@ -45,9 +46,18 @@ export function CanvasItem({
     const maxWidth = Math.max(MIN_SIZE, canvasWidth - component.x);
     const maxHeight = Math.max(MIN_SIZE, canvasHeight - component.y);
 
+    const safeZoom = zoom > 0 ? zoom : 1;
     const compute = (pointerEvent) => {
-      let width = clamp(startWidth + pointerEvent.clientX - startX, MIN_SIZE, maxWidth);
-      let height = clamp(startHeight + pointerEvent.clientY - startY, MIN_SIZE, maxHeight);
+      let width = clamp(
+        startWidth + (pointerEvent.clientX - startX) / safeZoom,
+        MIN_SIZE,
+        maxWidth
+      );
+      let height = clamp(
+        startHeight + (pointerEvent.clientY - startY) / safeZoom,
+        MIN_SIZE,
+        maxHeight
+      );
       if (gridSize > 1) {
         width = clamp(Math.round(width / gridSize) * gridSize, MIN_SIZE, maxWidth);
         height = clamp(Math.round(height / gridSize) * gridSize, MIN_SIZE, maxHeight);
@@ -82,13 +92,16 @@ export function CanvasItem({
     window.addEventListener('pointercancel', handleCancel);
   };
 
+  const safeZoom = zoom > 0 ? zoom : 1;
   const style = {
     left: component.x,
     top: component.y,
     width,
     height,
     zIndex: isDragging ? 200 : selected ? 100 : undefined,
-    transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+    transform: transform
+      ? `translate3d(${transform.x / safeZoom}px, ${transform.y / safeZoom}px, 0)`
+      : undefined,
   };
 
   const { onPointerDown: dragPointerDown, ...otherListeners } = listeners ?? {};
@@ -105,7 +118,7 @@ export function CanvasItem({
         onSelect(component.id);
       }}
     >
-      <div className="canvas-item-surface">
+      <div className="canvas-item-surface" aria-hidden="true">
         <WidgetRenderer type={component.type} props={component.props} />
       </div>
       {selected && (

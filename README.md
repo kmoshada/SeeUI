@@ -13,9 +13,14 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
 - **Any canvas size** — set custom width and height from 100 to 10000 px using
   the canvas size bar (with mobile, tablet, desktop, and widescreen presets);
   widgets are clamped to the new bounds and generated code matches the size.
-- **15 widgets** — Button, TextField, Label, Rectangle, Switch, Checkbox,
-  Slider, ProgressBar, Image, Card, FloatingActionButton, Avatar, Divider,
-  Icon, and Dropdown.
+- **23 widgets** — Button, TextField, TextArea, Label, Rectangle, Circle,
+  Switch, Checkbox, RadioButton, Slider, ProgressBar, Image, Card,
+  FloatingActionButton, Avatar, Divider, Icon, Dropdown, AppBar, SearchBar,
+  Badge, Link, and Alert.
+- **Figma-like workspace** — zoom controls from 25% to 200% (buttons, Fit to
+  screen, `Ctrl` + mouse wheel, `Ctrl+`/`Ctrl-`/`Ctrl+0`), a Layers panel for
+  selecting and reordering widgets, align-to-canvas controls, preview mode, and
+  grid snapping.
 - **Properties inspector** — data-driven per-widget content and style fields:
   labels, placeholders, colors, font sizes, corner radius, slider ranges,
   progress values, card copy and elevation, image URL/fit, icon picker,
@@ -92,12 +97,13 @@ Python_UI_Maker/
         │   │   ├── Toolbar.jsx
         │   │   ├── LiveBar.jsx       # live status bar + review banner
         │   │   ├── Toolbox.jsx
+        │   │   ├── LayersPanel.jsx  # layer list, select and reorder
         │   │   ├── Canvas.jsx
         │   │   ├── CanvasItem.jsx
         │   │   ├── PropertiesPanel.jsx
         │   │   ├── CodeViewer.jsx
         │   │   ├── WidgetRenderer.jsx
-        │   │   └── widgets/          # previews for all 15 widgets
+        │   │   └── widgets/          # previews for all 23 widgets
         │   ├── hooks/{useDocumentHistory,useLiveSession}.js
         │   └── lib/{api,constants,icons,utils}.js
         └── Dockerfile + nginx.conf
@@ -150,6 +156,100 @@ docker compose up --build
 The token is sent as `Authorization: Bearer change-me` to `/mcp` only. The
 browser editor, REST API, and WebSocket are not authenticated — keep them on
 localhost or behind your own reverse-proxy/auth layer.
+
+### Run only the MCP server (Docker)
+
+If you only need the MCP server (without the frontend UI), you can run just the
+`backend` service:
+
+**Option A: Docker Compose (recommended)**
+
+```bash
+cd "UI Maker"
+docker compose up --build backend
+```
+
+Run in the background with `-d`, and optionally set a bearer token:
+
+```bash
+cd "UI Maker"
+UI_MAKER_MCP_TOKEN=change-me docker compose up -d --build backend
+```
+
+**Option B: Standalone Docker (without Compose)**
+
+```bash
+cd "UI Maker/backend"
+docker build -t ui-maker-mcp .
+docker run -d --name ui-maker-mcp \
+  -p 8000:8000 \
+  -v ui-maker-data:/data \
+  -e UI_MAKER_DATA_DIR=/data \
+  -e UI_MAKER_MCP_TOKEN=change-me \
+  ui-maker-mcp
+```
+
+*(Omit `-e UI_MAKER_MCP_TOKEN=change-me` if you do not want bearer-token auth.)*
+
+**Connect your MCP client:**
+
+- **Endpoint:** `http://localhost:8000/mcp` (Streamable HTTP)
+
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http ui-maker http://localhost:8000/mcp \
+    --header "Authorization: Bearer change-me"
+  ```
+
+- **Codex** (`~/.codex/config.toml`):
+  ```toml
+  [mcp_servers.ui-maker]
+  url = "http://localhost:8000/mcp"
+  bearer_token_env_var = "UI_MAKER_MCP_TOKEN"
+  ```
+  *(Omit `bearer_token_env_var` if `UI_MAKER_MCP_TOKEN` is not set.)*
+
+- **Antigravity** (`~/.gemini/antigravity/mcp_config.json`):
+  ```json
+  {
+    "mcpServers": {
+      "ui-maker": {
+        "serverUrl": "http://localhost:8000/mcp",
+        "headers": {
+          "Authorization": "Bearer change-me"
+        }
+      }
+    }
+  }
+  ```
+
+- **OpenCode** (`opencode.json` or `~/.config/opencode/opencode.json`):
+  ```json
+  {
+    "mcp": {
+      "ui-maker": {
+        "type": "remote",
+        "url": "http://localhost:8000/mcp",
+        "headers": {
+          "Authorization": "Bearer change-me"
+        }
+      }
+    }
+  }
+  ```
+
+- **Other MCP clients (generic JSON):**
+  ```json
+  {
+    "mcpServers": {
+      "ui-maker": {
+        "type": "http",
+        "url": "http://localhost:8000/mcp",
+        "headers": { "Authorization": "Bearer change-me" }
+      }
+    }
+  }
+  ```
 
 ## Local development
 

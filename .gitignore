@@ -18,7 +18,7 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
-
+AGENTS.MD
 # UI Maker runtime data
 UI Maker/backend/.data/
 graphify-out/

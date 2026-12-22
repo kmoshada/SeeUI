@@ -26,6 +26,14 @@ ComponentType = Literal[
     "Divider",
     "Icon",
     "Dropdown",
+    "AppBar",
+    "TextArea",
+    "RadioButton",
+    "SearchBar",
+    "Badge",
+    "Link",
+    "Alert",
+    "Circle",
 ]
 Target = Literal["kivy", "react", "flutter", "flet"]
 SessionStatus = Literal["draft", "pending_review", "approved", "rejected"]
