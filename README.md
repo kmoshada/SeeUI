@@ -1,4 +1,4 @@
-# UI Maker
+# seeUI
 
 A web-based visual UI builder. Drag widgets onto a configurable canvas, edit
 their content, style, and layout, then export the same design as source code
@@ -58,11 +58,11 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
 ## Architecture
 
 ```text
-Python_UI_Maker/
+seeUI/
 ├── docker-compose.yml
 ├── LICENSE
 ├── README.md
-└── UI Maker/
+└── SeeUI/
     ├── backend/                  # FastAPI + uv + MCP server
     │   ├── pyproject.toml
     │   ├── uv.lock
@@ -135,7 +135,7 @@ Python_UI_Maker/
 Prerequisites: Docker with the `compose` plugin.
 
 ```bash
-cd "UI Maker"
+cd "SeeUI"
 docker compose up --build
 ```
 
@@ -165,21 +165,21 @@ If you only need the MCP server (without the frontend UI), you can run just the
 **Option A: Docker Compose (recommended)**
 
 ```bash
-cd "UI Maker"
+cd "SeeUI"
 docker compose up --build backend
 ```
 
 Run in the background with `-d`, and optionally set a bearer token:
 
 ```bash
-cd "UI Maker"
+cd "SeeUI"
 UI_MAKER_MCP_TOKEN=change-me docker compose up -d --build backend
 ```
 
 **Option B: Standalone Docker (without Compose)**
 
 ```bash
-cd "UI Maker/backend"
+cd "SeeUI/backend"
 docker build -t ui-maker-mcp .
 docker run -d --name ui-maker-mcp \
   -p 8000:8000 \
@@ -259,7 +259,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) (it will fetch Python 3.12 if
 needed).
 
 ```bash
-cd "UI Maker/backend"
+cd "SeeUI/backend"
 uv sync
 uv run uvicorn app.main:app --reload --port 8000
 ```
@@ -276,7 +276,7 @@ uv run ruff check .
 Prerequisites: Node.js 18+.
 
 ```bash
-cd "UI Maker/frontend"
+cd "SeeUI/frontend"
 npm install
 npm start
 ```
@@ -323,7 +323,7 @@ npm test -- --watchAll=false
 
 ### Live MCP sessions (self-hosted)
 
-UI Maker exposes an MCP server over Streamable HTTP at
+SeeUI exposes an MCP server over Streamable HTTP at
 `http://localhost:8000/mcp`. Point any MCP-capable agent at it. Example
 client configuration:
 
@@ -390,7 +390,7 @@ MCP tools:
 
 A full example prompt for an agent:
 
-> Open a UI Maker live session for a login screen in React, share the live link
+> Open a SeeUI live session for a login screen in React, share the live link
 > with me, wait for me to review and approve it, then write the approved file
 > into my project.
 
@@ -405,7 +405,7 @@ editor remains the standalone builder.
 | --- | --- | --- |
 | `UI_MAKER_PUBLIC_URL` | `http://localhost:3000` | Frontend base URL used to build `live_url` links |
 | `UI_MAKER_MCP_TOKEN` | empty (no auth) | Optional bearer token required on `/mcp` |
-| `UI_MAKER_DATA_DIR` | `UI Maker/backend/.data` (Docker: `/data`) | JSON session persistence directory; set `off` to disable persistence |
+| `UI_MAKER_DATA_DIR` | `SeeUI/backend/.data` (Docker: `/data`) | JSON session persistence directory; set `off` to disable persistence |
 | `UI_MAKER_MCP_ALLOWED_HOSTS` | empty (DNS rebinding check off) | Comma-separated `Host` headers allowed on `/mcp`, e.g. `localhost:8000,ui.example.com` |
 | `UI_MAKER_MCP_ALLOWED_ORIGINS` | empty | Comma-separated `Origin` headers allowed on `/mcp`, e.g. `https://ui.example.com` |
 

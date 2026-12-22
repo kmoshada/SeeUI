@@ -75,7 +75,7 @@ class MCPAuthMiddleware:
 
 
 app = FastAPI(
-    title="UI Maker API",
+    title="SeeUI API",
     version="0.5.0",
     description=(
         "Turns a JSON design into Kivy, React, Flutter, or Flet source code, "
@@ -109,7 +109,7 @@ app.include_router(live.router)
 @app.get("/", tags=["health"])
 def root() -> dict[str, str]:
     return {
-        "message": "UI Maker backend is running",
+        "message": "SeeUI backend is running",
         "docs": "/docs",
         "mcp": "/mcp",
     }

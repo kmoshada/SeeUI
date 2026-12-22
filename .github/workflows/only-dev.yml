@@ -31,15 +31,15 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: Install backend dependencies
-        working-directory: UI Maker/backend
+        working-directory: SeeUI/backend
         run: uv sync --locked --all-groups
 
       - name: Run backend tests
-        working-directory: UI Maker/backend
+        working-directory: SeeUI/backend
         run: uv run --locked pytest
 
       - name: Lint backend
-        working-directory: UI Maker/backend
+        working-directory: SeeUI/backend
         run: uv run --locked ruff check .
 
       - name: Set up Node.js
@@ -47,18 +47,18 @@ jobs:
         with:
           node-version: "20"
           cache: npm
-          cache-dependency-path: UI Maker/frontend/package-lock.json
+          cache-dependency-path: SeeUI/frontend/package-lock.json
 
       - name: Install frontend dependencies
-        working-directory: UI Maker/frontend
+        working-directory: SeeUI/frontend
         run: npm ci
 
       - name: Run frontend tests
-        working-directory: UI Maker/frontend
+        working-directory: SeeUI/frontend
         run: npm test -- --watchAll=false
         env:
           CI: true
 
       - name: Build frontend
-        working-directory: UI Maker/frontend
+        working-directory: SeeUI/frontend
         run: npm run build

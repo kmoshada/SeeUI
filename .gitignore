@@ -19,6 +19,6 @@ npm-debug.log*
 .idea/
 .vscode/
 AGENTS.MD
-# UI Maker runtime data
-UI Maker/backend/.data/
+# SeeUI runtime data
+SeeUI/backend/.data/
 graphify-out/

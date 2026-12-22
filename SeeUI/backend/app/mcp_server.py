@@ -35,7 +35,7 @@ from app.templates import get_template, get_template_catalog
 from app.widgets import WIDGET_TYPES, build_component, get_widget_catalog
 
 MCP_INSTRUCTIONS = (
-    "You are connected to a self-hosted UI Maker live design canvas. "
+    "You are connected to a self-hosted SeeUI live design canvas. "
     "Typical workflow:\n"
     "1. Call open_ui_session and share the returned live_url with the user. "
     "The user immediately sees every change in their browser and can edit the same canvas.\n"
@@ -126,7 +126,7 @@ def _build_components(view: Any, specs: list[dict[str, Any]]) -> list[Component]
 def build_mcp_server() -> MCPServer:
     mcp = MCPServer(
         name="ui-maker",
-        title="UI Maker Live Design",
+        title="SeeUI Live Design",
         version="0.5.0",
         instructions=MCP_INSTRUCTIONS,
     )
