@@ -25,6 +25,8 @@ async def session_socket(websocket: WebSocket, session_id: str) -> None:
         await websocket.close(code=4404)
         return
 
+    receive_task: asyncio.Task[None] | None = None
+    send_task: asyncio.Task[None] | None = None
     try:
         await websocket.send_json(
             {
@@ -53,30 +55,28 @@ async def session_socket(websocket: WebSocket, session_id: str) -> None:
 
         receive_task = asyncio.create_task(receive_loop())
         send_task = asyncio.create_task(send_loop())
-        try:
-            done, pending = await asyncio.wait(
-                {receive_task, send_task},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            for task in pending:
-                task.cancel()
-            for task in done:
-                with contextlib.suppress(
-                    WebSocketDisconnect, asyncio.CancelledError, RuntimeError
-                ):
-                    task.result()
-        finally:
-            for task in (receive_task, send_task):
-                if not task.done():
-                    task.cancel()
-            with contextlib.suppress(Exception):
-                await asyncio.gather(receive_task, send_task, return_exceptions=True)
-            manager.unsubscribe(session_id, subscriber_id)
-            manager.broadcast_presence(session_id)
+        done, pending = await asyncio.wait(
+            {receive_task, send_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+        for task in done:
+            with contextlib.suppress(
+                WebSocketDisconnect, asyncio.CancelledError, RuntimeError
+            ):
+                task.result()
     except WebSocketDisconnect:
+        pass
+    finally:
+        for task in (receive_task, send_task):
+            if task is not None and not task.done():
+                task.cancel()
+        # Always unregister and notify viewers synchronously so cancellation
+        # during async task cleanup cannot skip the presence update.
         manager.unsubscribe(session_id, subscriber_id)
         manager.broadcast_presence(session_id)
-    except Exception:
-        manager.unsubscribe(session_id, subscriber_id)
-        manager.broadcast_presence(session_id)
-        raise
+        tasks = [task for task in (receive_task, send_task) if task is not None]
+        if tasks:
+            with contextlib.suppress(BaseException):
+                await asyncio.gather(*tasks, return_exceptions=True)
