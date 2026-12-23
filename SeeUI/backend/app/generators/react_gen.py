@@ -14,6 +14,7 @@ from app.generators.utils import (
     bounded,
     format_decimal,
     format_number,
+    format_source,
     js_string,
     normalize_choice,
     normalize_hex,
@@ -36,7 +37,8 @@ const CANVAS_HEIGHT = __CANVAS_HEIGHT__;
 
 function App() {
   return (
-    <div
+    <main
+      aria-label="Generated screen"
       style={{
         position: "relative",
         width: CANVAS_WIDTH,
@@ -48,7 +50,7 @@ function App() {
     >
 '''
 
-_FOOTER = '''    </div>
+_FOOTER = '''    </main>
   );
 }
 
@@ -102,6 +104,7 @@ def _button(component: Component) -> str:
     label = js_string(props.get("label", "Button"))
     return f'''      {{/* Button */}}
       <button
+        type="button"
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -123,10 +126,16 @@ def _text_field(component: Component) -> str:
         ("outline", '"none"'),
     ]
     placeholder = js_string(props.get("placeholder", "Type here..."))
+    accessible_label = js_string(
+        props.get("accessibilityLabel")
+        or props.get("label")
+        or props.get("placeholder", "Text field")
+    )
     return f'''      {{/* TextField */}}
       <input
         type="text"
         placeholder={{{placeholder}}}
+        aria-label={{{accessible_label}}}
 {_style(pairs)}
       />
 '''
@@ -141,15 +150,16 @@ def _label(component: Component) -> str:
         ("color", js_string(normalize_hex(props.get("color"), "#e0e0e0"))),
         ("fontSize", format_number(props.get("fontSize"), 16, minimum=1)),
         ("overflow", '"hidden"'),
+        ("margin", "0"),
     ]
     text = js_string(props.get("text", "Label"))
     return f'''      {{/* Label */}}
-      <div
+      <p
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
         {{{text}}}
-      </div>
+      </p>
 '''
 
 
@@ -163,6 +173,7 @@ def _rectangle(component: Component) -> str:
     return f'''      {{/* Rectangle */}}
       <div
         key={{{js_string(component.id)}}}
+        aria-hidden="true"
 {_style(pairs)}
       />
 '''
@@ -183,8 +194,15 @@ def _switch(component: Component) -> str:
         ("borderRadius", "999"),
         ("background", js_string(active_color if value else inactive_color)),
     ]
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or "Toggle switch"
+    )
+    checked_attr = "true" if value else "false"
     return f'''      {{/* Switch */}}
       <div
+        role="switch"
+        aria-checked={{{checked_attr}}}
+        aria-label={{{accessible_label}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -220,8 +238,15 @@ def _checkbox(component: Component) -> str:
         ("overflow", '"hidden"'),
     ]
     check = "✓" if checked else ""
+    checked_attr = "true" if checked else "false"
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label", "Checkbox")
+    )
     return f'''      {{/* Checkbox */}}
       <div
+        role="checkbox"
+        aria-checked={{{checked_attr}}}
+        aria-label={{{accessible_label}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -272,8 +297,16 @@ def _slider(component: Component) -> str:
         ("display", '"flex"'),
         ("alignItems", '"center"'),
     ]
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or "Slider"
+    )
     return f'''      {{/* Slider */}}
       <div
+        role="slider"
+        aria-label={{{accessible_label}}}
+        aria-valuemin={{{format_number(low)}}}
+        aria-valuemax={{{format_number(high)}}}
+        aria-valuenow={{{format_number(value)}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -325,8 +358,16 @@ def _progress_bar(component: Component) -> str:
         ("borderRadius", radius),
         ("overflow", '"hidden"'),
     ]
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or "Progress"
+    )
     return f'''      {{/* ProgressBar */}}
       <div
+        role="progressbar"
+        aria-label={{{accessible_label}}}
+        aria-valuemin={{0}}
+        aria-valuemax={{100}}
+        aria-valuenow={{{format_decimal(value, digits=1)}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -347,6 +388,12 @@ def _image(component: Component) -> str:
     src = js_string(props.get("src", ""))
     fit = "contain" if str(props.get("fit", "cover")).lower() == "contain" else "cover"
     radius = format_number(props.get("borderRadius"), 12, minimum=0)
+    alt = js_string(
+        props.get("alt")
+        or props.get("accessibilityLabel")
+        or props.get("label")
+        or "Image"
+    )
     pairs = [
         *_base_style(component),
         ("background", '"#1e1e3a"'),
@@ -361,7 +408,8 @@ def _image(component: Component) -> str:
       >
         <img
           src={{{src}}}
-          alt=""
+          alt={{{alt}}}
+          loading="lazy"
           draggable={{false}}
           style={{{{
             width: "100%",
@@ -408,7 +456,9 @@ def _card(component: Component) -> str:
         ("pointerEvents", '"none"'),
     ]
     return f'''      {{/* Card */}}
-      <div
+      <section
+        role="group"
+        aria-label={{{title}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -437,7 +487,7 @@ def _card(component: Component) -> str:
         >
           {{{subtitle}}}
         </div>
-      </div>
+      </section>
 '''
 
 
@@ -459,8 +509,14 @@ def _floating_action_button(component: Component) -> str:
         ("borderRadius", radius),
         ("pointerEvents", '"none"'),
     ]
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or props.get("icon", "add")
+    )
     return f'''      {{/* FloatingActionButton */}}
       <div
+        role="button"
+        tabIndex={{0}}
+        aria-label={{{accessible_label}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -496,8 +552,13 @@ def _avatar(component: Component) -> str:
         ("overflow", '"hidden"'),
         ("pointerEvents", '"none"'),
     ]
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or props.get("initials", "AB")
+    )
     return f'''      {{/* Avatar */}}
       <div
+        role="img"
+        aria-label={{{accessible_label}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -519,6 +580,8 @@ def _divider(component: Component) -> str:
     ]
     return f'''      {{/* Divider */}}
       <div
+        role="separator"
+        aria-orientation="horizontal"
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -548,8 +611,13 @@ def _icon(component: Component) -> str:
         ("overflow", '"hidden"'),
         ("pointerEvents", '"none"'),
     ]
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or props.get("icon", "star")
+    )
     return f'''      {{/* Icon */}}
       <div
+        role="img"
+        aria-label={{{accessible_label}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -591,10 +659,14 @@ def _dropdown(component: Component) -> str:
         ("pointerEvents", '"none"'),
     ]
     options_js = "[" + ", ".join(js_string(option) for option in options) + "]"
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label") or "Select option"
+    )
     return f'''      {{/* Dropdown */}}
       <select
         value={{{js_string(selected)}}}
         onChange={{() => {{}}}}
+        aria-label={{{accessible_label}}}
         tabIndex={{-1}}
 {_style(pairs)}
       >
@@ -628,7 +700,7 @@ def _app_bar(component: Component) -> str:
         ("pointerEvents", '"none"'),
     ]
     return f'''      {{/* AppBar */}}
-      <div
+      <header
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -641,13 +713,18 @@ def _app_bar(component: Component) -> str:
         >
           {{{title}}}
         </span>
-      </div>
+      </header>
 '''
 
 
 def _text_area(component: Component) -> str:
     props = component.props
     placeholder = js_string(props.get("placeholder", "Write a message..."))
+    accessible_label = js_string(
+        props.get("accessibilityLabel")
+        or props.get("label")
+        or props.get("placeholder", "Text area")
+    )
     pairs = [
         *_base_style(component),
         ("background", js_string(normalize_hex(props.get("background"), "#2a003a"))),
@@ -664,6 +741,7 @@ def _text_area(component: Component) -> str:
       <textarea
         readOnly
         placeholder={{{placeholder}}}
+        aria-label={{{accessible_label}}}
 {_style(pairs)}
       />
 '''
@@ -700,8 +778,15 @@ def _radio_button(component: Component) -> str:
         if checked
         else ""
     )
+    checked_attr = "true" if checked else "false"
+    accessible_label = js_string(
+        props.get("accessibilityLabel") or props.get("label", "Radio option")
+    )
     return f'''      {{/* RadioButton */}}
       <div
+        role="radio"
+        aria-checked={{{checked_attr}}}
+        aria-label={{{accessible_label}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -753,6 +838,8 @@ def _search_bar(component: Component) -> str:
     ]
     return f'''      {{/* SearchBar */}}
       <div
+        role="search"
+        aria-label={{{placeholder}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -811,6 +898,7 @@ def _badge(component: Component) -> str:
 def _link(component: Component) -> str:
     props = component.props
     text = js_string(props.get("text", "Learn more"))
+    href = js_string(props.get("url") or props.get("href") or "#")
     underline = boolean(props.get("underline"), True)
     pairs = [
         *_base_style(component),
@@ -823,15 +911,17 @@ def _link(component: Component) -> str:
         ("overflow", '"hidden"'),
         ("whiteSpace", '"nowrap"'),
         ("textOverflow", '"ellipsis"'),
-        ("pointerEvents", '"none"'),
+        ("textDecorationThickness", '"1.5px"'),
+        ("textUnderlineOffset", '"3px"'),
     ]
     return f'''      {{/* Link */}}
-      <div
+      <a
+        href={{{href}}}
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
         {{{text}}}
-      </div>
+      </a>
 '''
 
 
@@ -858,6 +948,7 @@ def _alert(component: Component) -> str:
     ]
     return f'''      {{/* Alert */}}
       <div
+        role="alert"
         key={{{js_string(component.id)}}}
 {_style(pairs)}
       >
@@ -903,6 +994,7 @@ def _circle(component: Component) -> str:
     return f'''      {{/* Circle */}}
       <div
         key={{{js_string(component.id)}}}
+        aria-hidden="true"
 {_style(pairs)}
       />
 '''
@@ -948,6 +1040,6 @@ def generate_react(
         header = _HEADER.replace("__CANVAS_WIDTH__", format_number(width)).replace(
             "__CANVAS_HEIGHT__", format_number(height)
         )
-        return {"App.jsx": header + body + _FOOTER}
+        return {"App.jsx": format_source(header + body + _FOOTER)}
     finally:
         _canvas.reset(token)

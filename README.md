@@ -26,6 +26,10 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
   progress values, card copy and elevation, image URL/fit, icon picker,
   comma-separated dropdown options, plus X/Y/width/height, z-order, duplicate,
   and delete.
+- **Multi-select & grouping** — shift/meta-click widgets or layers, drag a
+  marquee on empty canvas, align/distribute selections, and group/ungroup
+  widgets. Copy/paste, duplicate, delete, and arrow nudging work across the
+  whole selection; layers can be locked or hidden.
 - **Undo / redo** with coalesced edits and a 60-step history.
 - **Four code targets** — switch targets in the toolbar and generate code from
   the same design:
@@ -40,9 +44,11 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
   comment; the agent only receives code after approval.
 - **Starter templates** — open ready-made screens (Login, Analytics dashboard,
   Profile & settings) from the Templates modal and edit them for any target.
-- **Projects & portable JSON** — save and load designs in browser storage, or
-  export/import a design JSON file (also compatible with the generated
-  `ui-maker.design.json` archive file).
+- **Persistent projects & portable JSON** — save and load designs in browser
+  storage and sync them to the backend's SQLite project store when available.
+  Projects keep version snapshots with restore, and public share links open a
+  read-only view with `?project=<share-id>`. JSON export/import remains
+  compatible with generated `seeui.design.json` archive files.
 - **Preview & grid snapping** — toggle a chrome-free preview of the canvas, and
   snap drag/drop and resize operations to an 8px grid.
 - **Runnable project export (.zip)** — download the generated code with
@@ -51,9 +57,11 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
 - **Code viewer** — file tabs, line count, copy to clipboard, single-file or
   project ZIP download, and a stale indicator when the design changes after
   generating.
+- **Vite + TypeScript frontend** — Vite dev/build with incremental TypeScript
+  (`allowJs`), Vitest unit tests, and Playwright end-to-end tests.
 - **uv-powered backend** — `pyproject.toml` + `uv.lock`, Python 3.12.
 - **Docker Compose** — backend on `:8000`, nginx-served frontend on `:3000`,
-  and a persisted `ui-maker-data` volume for live sessions.
+  and a persisted `seeui-data` volume for live sessions and projects.
 
 ## Architecture
 
@@ -74,10 +82,12 @@ seeUI/
     │   │   ├── templates.py      # starter templates shared by REST + MCP
     │   │   ├── scaffolds.py      # runnable project scaffolds + ZIP archives
     │   │   ├── sessions.py       # live session store, review workflow, WS broadcast
+    │   │   ├── projects_store.py # SQLite projects, versions, share links
+    │   │   ├── env.py            # shared SEEUI_* env helpers
     │   │   ├── mcp_server.py     # MCPServer tools exposed at /mcp
     │   │   ├── routes/
     │   │   │   ├── export.py     # POST /api/generate + /api/generate/archive
-    │   │   │   ├── projects.py   # /api/projects (in-memory demo)
+    │   │   │   ├── projects.py   # /api/projects CRUD, versions, shares
     │   │   │   ├── templates.py  # GET /api/templates
     │   │   │   ├── catalog.py    # GET /api/widgets
     │   │   │   ├── sessions.py   # /api/sessions + review workflow
@@ -90,7 +100,8 @@ seeUI/
     │   │       ├── flet_gen.py
     │   │       └── utils.py      # colors, numbers, icons, escaping
     │   └── tests/                # pytest
-    └── frontend/                 # React 19 (CRA) + @dnd-kit
+    └── frontend/                 # React 19 + Vite + TypeScript + @dnd-kit
+        ├── e2e/                  # Playwright browser tests
         ├── src/
         │   ├── components/
         │   │   ├── Editor.jsx        # state, drag/drop, shortcuts, live sync
@@ -142,14 +153,14 @@ docker compose up --build
 - Frontend: <http://localhost:3000>
 - Backend API docs: <http://localhost:8000/docs>
 - Self-hosted MCP endpoint: <http://localhost:8000/mcp> (Streamable HTTP)
-- Session JSON files are persisted in the `ui-maker-data` Docker volume
+- Session JSON files are persisted in the `seeui-data` Docker volume
   mounted at `/data` inside the backend container.
 
 For a shared deployment, set environment variables when starting Compose:
 
 ```bash
-UI_MAKER_PUBLIC_URL=http://localhost:3000 \
-UI_MAKER_MCP_TOKEN=change-me \
+SEEUI_PUBLIC_URL=http://localhost:3000 \
+SEEUI_MCP_TOKEN=change-me \
 docker compose up --build
 ```
 
@@ -173,23 +184,23 @@ Run in the background with `-d`, and optionally set a bearer token:
 
 ```bash
 cd "SeeUI"
-UI_MAKER_MCP_TOKEN=change-me docker compose up -d --build backend
+SEEUI_MCP_TOKEN=change-me docker compose up -d --build backend
 ```
 
 **Option B: Standalone Docker (without Compose)**
 
 ```bash
 cd "SeeUI/backend"
-docker build -t ui-maker-mcp .
-docker run -d --name ui-maker-mcp \
+docker build -t seeui-mcp .
+docker run -d --name seeui-mcp \
   -p 8000:8000 \
-  -v ui-maker-data:/data \
-  -e UI_MAKER_DATA_DIR=/data \
-  -e UI_MAKER_MCP_TOKEN=change-me \
-  ui-maker-mcp
+  -v seeui-data:/data \
+  -e SEEUI_DATA_DIR=/data \
+  -e SEEUI_MCP_TOKEN=change-me \
+  seeui-mcp
 ```
 
-*(Omit `-e UI_MAKER_MCP_TOKEN=change-me` if you do not want bearer-token auth.)*
+*(Omit `-e SEEUI_MCP_TOKEN=change-me` if you do not want bearer-token auth.)*
 
 **Connect your MCP client:**
 
@@ -197,23 +208,23 @@ docker run -d --name ui-maker-mcp \
 
 - **Claude Code:**
   ```bash
-  claude mcp add --transport http ui-maker http://localhost:8000/mcp \
+  claude mcp add --transport http seeui http://localhost:8000/mcp \
     --header "Authorization: Bearer change-me"
   ```
 
 - **Codex** (`~/.codex/config.toml`):
   ```toml
-  [mcp_servers.ui-maker]
+  [mcp_servers.seeui]
   url = "http://localhost:8000/mcp"
-  bearer_token_env_var = "UI_MAKER_MCP_TOKEN"
+  bearer_token_env_var = "SEEUI_MCP_TOKEN"
   ```
-  *(Omit `bearer_token_env_var` if `UI_MAKER_MCP_TOKEN` is not set.)*
+  *(Omit `bearer_token_env_var` if `SEEUI_MCP_TOKEN` is not set.)*
 
 - **Antigravity** (`~/.gemini/antigravity/mcp_config.json`):
   ```json
   {
     "mcpServers": {
-      "ui-maker": {
+      "seeui": {
         "serverUrl": "http://localhost:8000/mcp",
         "headers": {
           "Authorization": "Bearer change-me"
@@ -227,7 +238,7 @@ docker run -d --name ui-maker-mcp \
   ```json
   {
     "mcp": {
-      "ui-maker": {
+      "seeui": {
         "type": "remote",
         "url": "http://localhost:8000/mcp",
         "headers": {
@@ -242,7 +253,7 @@ docker run -d --name ui-maker-mcp \
   ```json
   {
     "mcpServers": {
-      "ui-maker": {
+      "seeui": {
         "type": "http",
         "url": "http://localhost:8000/mcp",
         "headers": { "Authorization": "Bearer change-me" }
@@ -273,26 +284,28 @@ uv run ruff check .
 
 ### Frontend (npm)
 
-Prerequisites: Node.js 18+.
+Prerequisites: Node.js 20+.
 
 ```bash
 cd "SeeUI/frontend"
 npm install
-npm start
+npm run dev
 ```
 
 The app calls the backend at `http://localhost:8000` by default. Override with
-`REACT_APP_API_URL` if needed:
+`VITE_API_URL` if needed (legacy `REACT_APP_API_URL` is still accepted):
 
 ```bash
-REACT_APP_API_URL=http://localhost:9000 npm start
+VITE_API_URL=http://localhost:9000 npm run dev
 ```
 
-Build and tests:
+Build, typecheck, and tests:
 
 ```bash
 npm run build
-npm test -- --watchAll=false
+npm run typecheck
+npm test
+npm run test:e2e
 ```
 
 ## Using the editor
@@ -311,8 +324,9 @@ npm test -- --watchAll=false
 5. **Pick a target** — Kivy, React, Flutter, or Flet in the toolbar.
 6. **Or start from a template** — click **Templates**, choose a screen, and the
    canvas is replaced with editable widgets sized for that template.
-7. **Save or transfer work** — click **Projects** to save designs in this
-   browser, load them later, or export/import portable design JSON.
+7. **Save or transfer work** — click **Projects** to save designs locally and
+   sync them to the project server, load them later, create a share link, or
+   export/import portable design JSON.
 8. **Generate** — click **Generate \<target>**; the Code tab opens with the file
    tabs, Copy, and Download. **Project .zip** downloads a runnable project
    scaffold with the generated code and design JSON. Changing the design or
@@ -330,7 +344,7 @@ client configuration:
 ```json
 {
   "mcpServers": {
-    "ui-maker": {
+    "seeui": {
       "type": "http",
       "url": "http://localhost:8000/mcp",
       "headers": { "Authorization": "Bearer change-me" }
@@ -339,10 +353,10 @@ client configuration:
 }
 ```
 
-Omit `headers` when `UI_MAKER_MCP_TOKEN` is not set. For Claude Code:
+Omit `headers` when `SEEUI_MCP_TOKEN` is not set. For Claude Code:
 
 ```bash
-claude mcp add --transport http ui-maker http://localhost:8000/mcp \
+claude mcp add --transport http seeui http://localhost:8000/mcp \
   --header "Authorization: Bearer change-me"
 ```
 
@@ -403,11 +417,13 @@ editor remains the standalone builder.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `UI_MAKER_PUBLIC_URL` | `http://localhost:3000` | Frontend base URL used to build `live_url` links |
-| `UI_MAKER_MCP_TOKEN` | empty (no auth) | Optional bearer token required on `/mcp` |
-| `UI_MAKER_DATA_DIR` | `SeeUI/backend/.data` (Docker: `/data`) | JSON session persistence directory; set `off` to disable persistence |
-| `UI_MAKER_MCP_ALLOWED_HOSTS` | empty (DNS rebinding check off) | Comma-separated `Host` headers allowed on `/mcp`, e.g. `localhost:8000,ui.example.com` |
-| `UI_MAKER_MCP_ALLOWED_ORIGINS` | empty | Comma-separated `Origin` headers allowed on `/mcp`, e.g. `https://ui.example.com` |
+| `SEEUI_PUBLIC_URL` | `http://localhost:3000` | Frontend base URL used to build live and share links |
+| `SEEUI_MCP_TOKEN` | empty (no auth) | Optional bearer token required on `/mcp` |
+| `SEEUI_DATA_DIR` | `SeeUI/backend/.data` (Docker: `/data`) | Session JSON + SQLite project storage directory; set `off` to disable persistence |
+| `SEEUI_MCP_ALLOWED_HOSTS` | empty (DNS rebinding check off) | Comma-separated `Host` headers allowed on `/mcp`, e.g. `localhost:8000,ui.example.com` |
+| `SEEUI_MCP_ALLOWED_ORIGINS` | empty | Comma-separated `Origin` headers allowed on `/mcp`, e.g. `https://ui.example.com` |
+
+Legacy `UI_MAKER_*` environment variable names are still accepted as fallbacks.
 
 Notes:
 
@@ -415,11 +431,12 @@ Notes:
   in-process WebSocket broadcast and JSON files; multi-replica setups would
   need a shared store/pubsub.
 - For a public deployment, terminate TLS and add authentication in front of the
-  frontend/REST/WebSocket, set `UI_MAKER_PUBLIC_URL` and `REACT_APP_API_URL` to
-  your public URLs, and set `UI_MAKER_MCP_TOKEN` (plus allowed hosts/origins if
-  you want MCP DNS-rebinding protection).
-- Session JSON is saved under `UI_MAKER_DATA_DIR/sessions/` on every mutation
-  and reloaded on backend restart.
+  frontend/REST/WebSocket, set `SEEUI_PUBLIC_URL` and `VITE_API_URL` to your
+  public URLs, and set `SEEUI_MCP_TOKEN` (plus allowed hosts/origins if you
+  want MCP DNS-rebinding protection).
+- Session JSON is saved under `SEEUI_DATA_DIR/sessions/` on every mutation
+  and reloaded on backend restart; projects, version snapshots, and share links
+  are stored in `SEEUI_DATA_DIR/projects.sqlite3`.
 - Frontend/backend REST contract: `POST /api/sessions/{id}/operations` accepts
   a batch of operations (`add`, `update`, `delete`, `duplicate`, `reorder`,
   `replace_all`, `clear`, `set_target`, `set_name`, `set_canvas`) and broadcasts full session
@@ -519,12 +536,12 @@ Output files: `kivy` → `main.py`, `react` → `App.jsx`, `flutter` →
 Same request body as `/api/generate`. Returns an `application/zip` project archive:
 
 - **Kivy / Flet** — `main.py`, `requirements.txt`, `README.md`,
-  `ui-maker.design.json`
+  `seeui.design.json`
 - **React** — `package.json`, `index.html`, `src/main.jsx`, `src/App.jsx`,
   `src/index.css`, `vite.config.js`, `.gitignore`, `README.md`,
-  `ui-maker.design.json`
+  `seeui.design.json`
 - **Flutter** — `pubspec.yaml`, `lib/main.dart`, `.gitignore`, `README.md`,
-  `ui-maker.design.json`
+  `seeui.design.json`
 
 ### Templates
 
@@ -532,15 +549,21 @@ Same request body as `/api/generate`. Returns an `application/zip` project archi
 - `GET /api/templates/{id}` — load a template (`login`, `dashboard`, `profile`)
   with `canvas_width`, `canvas_height`, and `components`
 
-### Projects (demo)
+### Projects
 
-- `POST /api/projects` — save a project object (`id`, `name`, `target`, `components`)
-- `GET /api/projects` — list saved projects
-- `GET /api/projects/{id}` — load one project
+- `POST /api/projects` — create or update a project.
+- `GET /api/projects` — list saved projects.
+- `GET /api/projects/{id}` — load one project.
+- `DELETE /api/projects/{id}` — delete a project and its versions/shares.
+- `GET /api/projects/{id}/versions` — list saved version snapshots.
+- `GET /api/projects/{id}/versions/{version}` — load a version snapshot.
+- `POST /api/projects/{id}/versions/{version}/restore` — restore into the live project.
+- `POST /api/projects/{id}/share` — create a public read-only share link.
+- `GET /api/projects/shares/{share_id}` — fetch a shared project.
 
-Projects are stored **in memory** only and are lost when the backend restarts.
-The browser editor's **Projects** modal uses `localStorage` plus JSON
-export/import instead of these demo endpoints.
+Projects, versions, and shares are stored in SQLite under `SEEUI_DATA_DIR`
+(default `backend/.data`). The browser editor keeps `localStorage` as an
+offline fallback and JSON export/import remains available.
 
 ## Generated code notes
 
@@ -552,8 +575,10 @@ export/import instead of these demo endpoints.
   based; the generator converts Y to Kivy's bottom-left origin and sets
   `Window.size` to the design canvas width and height.
 - **React** (`App.jsx`) — a self-contained React component using inline styles,
-  inline SVG icons, and absolute positioning inside a container sized to the
-  design canvas. Paste it into a React project as `src/App.jsx`.
+  inline SVG icons, semantic elements (`main`, `header`, `section`, `p`, `a`),
+  and ARIA roles/labels/values for accessible controls, with absolute
+  positioning inside a container sized to the design canvas. Paste it into a
+  React project as `src/App.jsx`.
 - **Flutter** (`main.dart`) — a self-contained `MaterialApp` with a `Stack` of
   `Positioned` widgets (`ElevatedButton`, `TextField`, `Switch`, `Checkbox`,
   `Slider`, `LinearProgressIndicator`, `Image.network`, `Card`, `Center`,
@@ -565,9 +590,10 @@ export/import instead of these demo endpoints.
   `ft.Dropdown` controls. Run with `pip install flet` then `python main.py`.
 
 All targets use the same top-left canvas coordinates and the session's canvas
-width/height. Invalid colors fall back
-to safe defaults, numeric props are clamped/sanitized, dropdown options are
-deduplicated, and text is escaped for each target language.
+width/height. Generated sources are normalized for line endings, trailing
+whitespace, and a final newline. Invalid colors fall back to safe defaults,
+numeric props are clamped/sanitized, dropdown options are deduplicated, and
+text is escaped for each target language.
 
 ## Current limitations / roadmap
 
@@ -575,8 +601,8 @@ deduplicated, and text is escaped for each target language.
   no layout managers (flex/grid/constraints) or multi-screen/page navigation yet.
 - Previews are non-interactive (widgets cannot be typed into or toggled on the
   canvas); exported interactive controls use placeholder no-op handlers.
-- Browser projects are stored locally in `localStorage` (not synced across
-  devices); use live sessions for server-persisted workflows.
+- Browser projects remain in `localStorage` when the backend is unavailable;
+  server sync picks up when it reconnects.
 - The starter template and widget catalogue is intentionally small compared with
   larger commercial builders (no chart/table/map plugins).
 - Code handoff is MCP-driven: `get_approved_code` returns approved files and
@@ -587,8 +613,8 @@ deduplicated, and text is escaped for each target language.
 - The browser editor, REST API, and WebSocket have no built-in auth; only
   `/mcp` supports an optional bearer token. Put public deployments behind a
   trusted network or authenticating reverse proxy.
-- Demo `/api/projects` storage remains in-memory; live sessions are the
-  persisted workflow.
+- Project shares are read-only snapshots served by the backend; there is no
+  collaborator permissions model yet.
 - Icon choices come from the shared 14-icon canonical set.
 
 ## License

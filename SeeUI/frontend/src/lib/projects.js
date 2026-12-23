@@ -9,7 +9,8 @@ import {
 import { downloadText } from './download';
 import { newId } from './utils';
 
-export const STORAGE_KEY = 'ui-maker.projects.v1';
+export const STORAGE_KEY = 'seeui.projects.v1';
+const LEGACY_STORAGE_KEY = 'ui-maker.projects.v1';
 const TARGET_IDS = new Set(TARGETS.map((target) => target.id));
 
 function safeParse(value, fallback) {
@@ -60,12 +61,14 @@ export function normalizeDesign(raw) {
     };
     components.push(clampComponentGeometry(candidate, canvasWidth, canvasHeight));
   });
-  return { name, target, canvasWidth, canvasHeight, components };
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : undefined;
+  return { ...(id ? { id } : {}), name, target, canvasWidth, canvasHeight, components };
 }
 
 export function serializeDesign(design) {
   return {
     version: 1,
+    ...(design.id ? { id: design.id } : {}),
     name: design.name || 'Untitled design',
     target: design.target || 'kivy',
     canvas_width: design.canvasWidth,
@@ -78,9 +81,20 @@ export function parseDesignJson(text) {
   return normalizeDesign(safeParse(text, null));
 }
 
+function readProjectsJson() {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  const current = window.localStorage.getItem(STORAGE_KEY);
+  if (current !== null) return current;
+  const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+  if (legacy !== null) {
+    window.localStorage.setItem(STORAGE_KEY, legacy);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  }
+  return legacy;
+}
+
 export function readStoredProjects() {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
-  const raw = window.localStorage.getItem(STORAGE_KEY);
+  const raw = readProjectsJson();
   const parsed = safeParse(raw || '[]', []);
   if (!Array.isArray(parsed)) return [];
   return parsed
@@ -108,6 +122,51 @@ export function saveStoredProject(design) {
   const next = [saved, ...projects.filter((item) => item.id !== id)];
   writeStoredProjects(next);
   return saved;
+}
+
+export function upsertStoredProject(saved) {
+  if (!saved || typeof saved !== 'object' || !saved.id) return null;
+  const projects = readStoredProjects();
+  const normalized = {
+    ...saved,
+    canvasWidth: saved.canvasWidth ?? saved.canvas_width ?? DEFAULT_CANVAS_WIDTH,
+    canvasHeight: saved.canvasHeight ?? saved.canvas_height ?? DEFAULT_CANVAS_HEIGHT,
+    components: Array.isArray(saved.components) ? saved.components : [],
+    updatedAt: saved.updatedAt ?? saved.updated_at ?? new Date().toISOString(),
+  };
+  writeStoredProjects([
+    normalized,
+    ...projects.filter((item) => item.id !== normalized.id),
+  ]);
+  return normalized;
+}
+
+export function mergeStoredProjects(serverProjects) {
+  if (!Array.isArray(serverProjects) || !serverProjects.length) {
+    return readStoredProjects();
+  }
+  const merged = new Map();
+  for (const item of readStoredProjects()) merged.set(item.id, item);
+  for (const item of serverProjects) {
+    if (!item || typeof item !== 'object' || !item.id) continue;
+    const local = merged.get(item.id);
+    const normalized = {
+      id: item.id,
+      name: item.name || 'Untitled design',
+      target: TARGETS.some((target) => target.id === item.target) ? item.target : 'kivy',
+      canvasWidth: item.canvasWidth ?? item.canvas_width ?? DEFAULT_CANVAS_WIDTH,
+      canvasHeight: item.canvasHeight ?? item.canvas_height ?? DEFAULT_CANVAS_HEIGHT,
+      components: Array.isArray(item.components) ? item.components : [],
+      updatedAt: item.updatedAt ?? item.updated_at ?? '',
+    };
+    const localTime = String(local?.updatedAt || '');
+    if (!local || localTime <= String(normalized.updatedAt)) merged.set(item.id, normalized);
+  }
+  const next = Array.from(merged.values()).sort((a, b) =>
+    String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+  );
+  writeStoredProjects(next);
+  return next;
 }
 
 export function deleteStoredProject(id) {

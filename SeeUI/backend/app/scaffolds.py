@@ -14,7 +14,7 @@ from app.models import Component
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
-def _slugify(name: str | None, fallback: str = "ui-maker") -> str:
+def _slugify(name: str | None, fallback: str = "seeui") -> str:
     slug = _SLUG_RE.sub("-", (name or "").strip().lower()).strip("-")
     return slug[:48] or fallback
 
@@ -72,7 +72,7 @@ def build_project_files(
                 "```\n\n"
                 f"Canvas size: {width:g} × {height:g} px.\n"
             ),
-            "ui-maker.design.json": design,
+            "seeui.design.json": design,
         }
 
     if target == "flet":
@@ -91,13 +91,13 @@ def build_project_files(
                 "```\n\n"
                 f"Canvas size: {width:g} × {height:g} px.\n"
             ),
-            "ui-maker.design.json": design,
+            "seeui.design.json": design,
         }
 
     if target == "react":
         package_json = json.dumps(
             {
-                "name": _slugify(name, "ui-maker-react-app"),
+                "name": _slugify(name, "seeui-react-app"),
                 "private": True,
                 "version": "0.0.0",
                 "type": "module",
@@ -172,13 +172,13 @@ def build_project_files(
                 "```\n\n"
                 f"Canvas size: {width:g} × {height:g} px.\n"
             ),
-            "ui-maker.design.json": design,
+            "seeui.design.json": design,
         }
 
     # Flutter
     return {
         "pubspec.yaml": (
-            "name: ui_maker_app\n"
+            "name: seeui_app\n"
             "description: UI generated with SeeUI for Flutter.\n"
             "publish_to: 'none'\n"
             "version: 1.0.0+1\n\n"
@@ -202,7 +202,7 @@ def build_project_files(
             "```\n\n"
             f"Canvas size: {width:g} × {height:g} px.\n"
         ),
-        "ui-maker.design.json": design,
+        "seeui.design.json": design,
     }
 
 

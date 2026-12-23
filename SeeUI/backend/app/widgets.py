@@ -166,7 +166,7 @@ WIDGET_SPECS: dict[str, dict[str, Any]] = {
         "width": 200,
         "height": 140,
         "props": {
-            "src": "https://picsum.photos/seed/uimaker/400/300",
+            "src": "https://picsum.photos/seed/seeui/400/300",
             "fit": "cover",
             "borderRadius": 12,
         },

@@ -292,3 +292,10 @@ def range_props(
         high = low + 1
     value = min(max(number(props.get("value"), default_value), low), high)
     return low, high, value
+
+
+def format_source(text: str) -> str:
+    """Normalize generated source line endings, whitespace, and final newline."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [line.rstrip() for line in normalized.splitlines()]
+    return "\n".join(lines).rstrip() + "\n"

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.websockets import WebSocketDisconnect
 
+from app.env import get_env
 from app.main import app
 from app.mcp_server import mcp
 from app.models import Component, UpdateOperation
@@ -14,9 +15,19 @@ from app.widgets import WIDGET_SPECS
 client = TestClient(app)
 
 
+def test_env_prefers_seeui_and_falls_back_to_legacy(monkeypatch):
+    monkeypatch.delenv("SEEUI_TEST_SETTING", raising=False)
+    monkeypatch.delenv("UI_MAKER_TEST_SETTING", raising=False)
+    assert get_env("TEST_SETTING", "default") == "default"
+    monkeypatch.setenv("UI_MAKER_TEST_SETTING", "legacy")
+    assert get_env("TEST_SETTING") == "legacy"
+    monkeypatch.setenv("SEEUI_TEST_SETTING", "new")
+    assert get_env("TEST_SETTING") == "new"
+
+
 @pytest.fixture(autouse=True)
 def isolated_sessions(tmp_path, monkeypatch):
-    monkeypatch.setenv("UI_MAKER_PUBLIC_URL", "http://editor.test")
+    monkeypatch.setenv("SEEUI_PUBLIC_URL", "http://editor.test")
     monkeypatch.setattr(manager, "data_dir", tmp_path / "sessions-data")
     manager.reset()
     yield
@@ -856,7 +867,7 @@ def test_mcp_open_session_cleans_up_on_invalid_widgets():
 
 
 def test_mcp_http_bearer_token(monkeypatch):
-    monkeypatch.setenv("UI_MAKER_MCP_TOKEN", "secret-token")
+    monkeypatch.setenv("SEEUI_MCP_TOKEN", "secret-token")
     init_body = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -888,14 +899,14 @@ def test_mcp_http_bearer_token(monkeypatch):
             headers={**headers, "Authorization": "Bearer secret-token"},
         )
         assert authorized.status_code == 200
-        assert "ui-maker" in authorized.text
+        assert "seeui" in authorized.text
         assert "live design canvas" in authorized.text
 
         # Without a configured token, the MCP endpoint is open.
-        monkeypatch.delenv("UI_MAKER_MCP_TOKEN", raising=False)
+        monkeypatch.delenv("SEEUI_MCP_TOKEN", raising=False)
         open_response = http.post("/mcp", json=init_body, headers=headers)
         assert open_response.status_code == 200
-        assert "ui-maker" in open_response.text
+        assert "seeui" in open_response.text
 
 
 def test_mcp_template_tools():

@@ -1,5 +1,4 @@
 import hmac
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -8,6 +7,7 @@ from fastapi.responses import JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
 
+from app.env import get_env
 from app.mcp_server import mcp
 from app.routes import catalog, export, live, projects, sessions, templates
 from app.sessions import SessionError
@@ -16,12 +16,12 @@ from app.sessions import SessionError
 def _mcp_transport_security() -> TransportSecuritySettings:
     hosts = [
         value.strip()
-        for value in os.environ.get("UI_MAKER_MCP_ALLOWED_HOSTS", "").split(",")
+        for value in (get_env("MCP_ALLOWED_HOSTS", "") or "").split(",")
         if value.strip()
     ]
     origins = [
         value.strip()
-        for value in os.environ.get("UI_MAKER_MCP_ALLOWED_ORIGINS", "").split(",")
+        for value in (get_env("MCP_ALLOWED_ORIGINS", "") or "").split(",")
         if value.strip()
     ]
     if hosts or origins:
@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
 
 
 class MCPAuthMiddleware:
-    """Require a bearer token on /mcp when UI_MAKER_MCP_TOKEN is configured."""
+    """Require a bearer token on /mcp when SEEUI_MCP_TOKEN is configured."""
 
     def __init__(self, app):
         self.app = app
@@ -58,7 +58,7 @@ class MCPAuthMiddleware:
             method = scope.get("method", "GET")
             border = path == "/mcp" or path.startswith("/mcp/")
             if border and method != "OPTIONS":
-                token = os.environ.get("UI_MAKER_MCP_TOKEN", "").strip()
+                token = (get_env("MCP_TOKEN", "") or "").strip()
                 if token:
                     headers = Headers(scope=scope)
                     authorization = headers.get("authorization", "")

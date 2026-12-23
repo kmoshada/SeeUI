@@ -1,36 +1,46 @@
+import { vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
-
-jest.setTimeout(15000);
 import {
   applySessionOperations,
   approveSessionReview,
+  createProjectShare,
   generateCode,
   getSession,
   getTemplate,
   getTemplates,
+  listProjects,
   rejectSessionReview,
+  saveProject,
   sessionSocketUrl,
 } from './lib/api';
 
-jest.mock('./lib/api', () => ({
+vi.mock('./lib/api', () => ({
   baseURL: 'http://localhost:8000',
-  describeApiError: jest.fn((err) => err?.message || 'Unknown error'),
-  generateCode: jest.fn(),
-  downloadProjectArchive: jest.fn(),
-  getTemplates: jest.fn(),
-  getTemplate: jest.fn(),
-  generateSessionCode: jest.fn(),
-  getWidgetCatalog: jest.fn(),
-  listSessions: jest.fn(),
-  createSession: jest.fn(),
-  getSession: jest.fn(),
-  deleteSession: jest.fn(),
-  applySessionOperations: jest.fn(),
-  requestSessionReview: jest.fn(),
-  approveSessionReview: jest.fn(),
-  rejectSessionReview: jest.fn(),
-  sessionSocketUrl: jest.fn(),
+  describeApiError: vi.fn((err) => err?.message || 'Unknown error'),
+  generateCode: vi.fn(),
+  downloadProjectArchive: vi.fn(),
+  getTemplates: vi.fn(),
+  getTemplate: vi.fn(),
+  generateSessionCode: vi.fn(),
+  getWidgetCatalog: vi.fn(),
+  listSessions: vi.fn(),
+  createSession: vi.fn(),
+  getSession: vi.fn(),
+  deleteSession: vi.fn(),
+  applySessionOperations: vi.fn(),
+  requestSessionReview: vi.fn(),
+  approveSessionReview: vi.fn(),
+  rejectSessionReview: vi.fn(),
+  sessionSocketUrl: vi.fn(),
+  listProjects: vi.fn(),
+  saveProject: vi.fn(),
+  deleteProject: vi.fn(),
+  listProjectVersions: vi.fn(),
+  getProjectVersion: vi.fn(),
+  restoreProjectVersion: vi.fn(),
+  createProjectShare: vi.fn(),
+  getSharedProject: vi.fn(),
 }));
 
 class MockWebSocket {
@@ -105,7 +115,7 @@ const baseSession = {
 const originalWebSocket = global.WebSocket;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   MockWebSocket.instances = [];
   global.WebSocket = MockWebSocket;
   sessionSocketUrl.mockReturnValue('ws://localhost:8000/ws/sessions/abc123');
@@ -113,6 +123,12 @@ beforeEach(() => {
   applySessionOperations.mockResolvedValue(baseSession);
   approveSessionReview.mockResolvedValue(baseSession);
   rejectSessionReview.mockResolvedValue(baseSession);
+  listProjects.mockResolvedValue([]);
+  saveProject.mockResolvedValue({ status: 'saved', id: 'saved', version: 1 });
+  createProjectShare.mockResolvedValue({
+    share_id: 'share-1',
+    share_url: 'http://localhost:3000/?project=share-1',
+  });
   window.history.pushState({}, '', '/');
   window.localStorage.clear();
 });
@@ -262,7 +278,7 @@ test('requires a comment before requesting changes and sends the rejection', asy
   fireEvent.click(rejectButton);
   expect(rejectSessionReview).not.toHaveBeenCalled();
   expect(
-    screen.getByText(/add a comment describing the changes you want/i)
+    await screen.findByText(/add a comment describing the changes you want/i)
   ).toBeInTheDocument();
 
   const rejected = {
@@ -456,6 +472,58 @@ test('saves and reloads a design from localStorage via the projects modal', asyn
   fireEvent.click(screen.getByRole('button', { name: /load checkout screen/i }));
   await waitFor(() => expect(screen.getByText('1 widget')).toBeInTheDocument());
   expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+});
+
+test('multi-selects layers, groups and ungroups widgets, and aligns selection', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Label' }));
+
+  fireEvent.click(screen.getByRole('tab', { name: /layers/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select Button layer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select Label layer' }), {
+    shiftKey: true,
+  });
+
+  expect(screen.getByRole('heading', { name: 'Multi-selection' })).toBeInTheDocument();
+  expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /align left/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^group selection$/i }));
+  expect(screen.getByText('2 layers')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^ungroup$/i })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('button', { name: /^ungroup$/i }));
+  expect(screen.queryByText('2 layers')).not.toBeInTheDocument();
+});
+
+test('saves projects to the server and creates share links', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  fireEvent.click(screen.getByRole('button', { name: /^projects$/i }));
+  fireEvent.change(screen.getByLabelText('Project name'), {
+    target: { value: 'Server project' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /save project/i }));
+
+  await waitFor(() =>
+    expect(saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Server project',
+        target: 'kivy',
+        canvas_width: 390,
+        canvas_height: 844,
+      })
+    )
+  );
+  expect(saveProject.mock.calls[0][0].components).toHaveLength(1);
+
+  fireEvent.click(await screen.findByRole('button', { name: /share server project/i }));
+  await waitFor(() => expect(createProjectShare).toHaveBeenCalled());
+  expect(await screen.findByRole('link', { name: /open share link/i })).toHaveAttribute(
+    'href',
+    'http://localhost:3000/?project=share-1'
+  );
 });
 
 test('toggles preview mode and grid snapping', () => {

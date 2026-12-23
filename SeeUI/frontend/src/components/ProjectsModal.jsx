@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  createProjectShare,
+  deleteProject,
+  describeApiError,
+  listProjects,
+  saveProject,
+} from '../lib/api';
+import {
   deleteStoredProject,
   exportDesignJson,
+  mergeStoredProjects,
   parseDesignJson,
   readStoredProjects,
   saveStoredProject,
@@ -19,19 +27,34 @@ function formatUpdated(value) {
   });
 }
 
-export function ProjectsModal({ open, onClose, design, onLoad }) {
+export function ProjectsModal({ open, onClose, design, onLoad, onSaved }) {
   const [projects, setProjects] = useState([]);
   const [name, setName] = useState('Untitled design');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [shareUrl, setShareUrl] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+    let cancelled = false;
     setProjects(readStoredProjects());
     setName(design?.name || 'Untitled design');
     setNotice('');
     setError('');
+    setShareUrl('');
+    listProjects()
+      .then((serverProjects) => {
+        if (cancelled) return;
+        setProjects(mergeStoredProjects(serverProjects));
+      })
+      .catch(() => {
+        // Offline/local mode: browser storage remains the source of truth.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [design?.name, open]);
 
   if (!open) return null;
@@ -45,16 +68,51 @@ export function ProjectsModal({ open, onClose, design, onLoad }) {
       setError('Enter a project name before saving.');
       return;
     }
-    saveStoredProject({ ...design, name: trimmed });
+    const saved = saveStoredProject({ ...design, name: trimmed });
+    onSaved?.(saved);
     refresh();
     setError('');
     setNotice(`Saved “${trimmed}” in this browser.`);
+    setSyncing(true);
+    saveProject({
+      id: saved.id,
+      name: saved.name,
+      target: saved.target,
+      canvas_width: saved.canvasWidth,
+      canvas_height: saved.canvasHeight,
+      components: saved.components,
+    })
+      .then(() => {
+        setNotice(`Saved “${trimmed}” locally and to the project server.`);
+      })
+      .catch(() => {
+        setNotice(`Saved “${trimmed}” in this browser (server unavailable).`);
+      })
+      .finally(() => setSyncing(false));
   };
 
   const handleDelete = (id) => {
     deleteStoredProject(id);
     refresh();
+    setShareUrl('');
     setNotice('Project deleted.');
+    deleteProject(id).catch(() => {
+      // Local delete already succeeded; server will reconcile on next sync.
+    });
+  };
+
+  const handleShare = async (id) => {
+    setError('');
+    setShareUrl('');
+    setNotice('Creating share link…');
+    try {
+      const share = await createProjectShare(id);
+      setShareUrl(share.share_url);
+      setNotice(`Share link ready: ${share.share_url}`);
+    } catch (err) {
+      setNotice('');
+      setError(`Share failed: ${describeApiError(err)}`);
+    }
   };
 
   const handleLoad = (project) => {
@@ -101,7 +159,7 @@ export function ProjectsModal({ open, onClose, design, onLoad }) {
               Projects
             </h2>
             <p className="modal-subtitle">
-              Save designs in this browser, or export/import them as portable JSON files.
+              Save designs locally and sync them to the project server when available, or export/import them as portable JSON files.
             </p>
           </div>
           <button
@@ -132,7 +190,7 @@ export function ProjectsModal({ open, onClose, design, onLoad }) {
               placeholder="Untitled design"
             />
           </label>
-          <button type="submit" className="btn btn-primary btn-small">
+          <button type="submit" className="btn btn-primary btn-small" disabled={syncing}>
             Save project
           </button>
         </form>
@@ -161,6 +219,11 @@ export function ProjectsModal({ open, onClose, design, onLoad }) {
             onChange={handleImportFile}
           />
           {notice && <span className="project-notice">{notice}</span>}
+          {shareUrl && (
+            <a className="project-share-link" href={shareUrl} target="_blank" rel="noreferrer">
+              Open share link
+            </a>
+          )}
         </div>
 
         {projects.length ? (
@@ -182,6 +245,15 @@ export function ProjectsModal({ open, onClose, design, onLoad }) {
                     aria-label={`Load ${project.name}`}
                   >
                     Load
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    onClick={() => handleShare(project.id)}
+                    aria-label={`Share ${project.name}`}
+                    title="Create a read-only share link"
+                  >
+                    Share
                   </button>
                   <button
                     type="button"

@@ -15,6 +15,7 @@ from app.generators.utils import (
     flet_icon_name,
     format_decimal,
     format_number,
+    format_source,
     normalize_choice,
     normalize_hex,
     normalize_options,
@@ -655,6 +656,6 @@ def generate_flet(
         header = _HEADER.replace("__CANVAS_WIDTH__", format_number(width)).replace(
             "__CANVAS_HEIGHT__", format_number(height)
         )
-        return {"main.py": header + body + _FOOTER}
+        return {"main.py": format_source(header + body + _FOOTER)}
     finally:
         _canvas.reset(token)

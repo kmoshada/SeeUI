@@ -125,7 +125,7 @@ def _build_components(view: Any, specs: list[dict[str, Any]]) -> list[Component]
 
 def build_mcp_server() -> MCPServer:
     mcp = MCPServer(
-        name="ui-maker",
+        name="seeui",
         title="SeeUI Live Design",
         version="0.5.0",
         instructions=MCP_INSTRUCTIONS,

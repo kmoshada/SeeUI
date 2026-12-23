@@ -7,7 +7,6 @@ import copy
 import itertools
 import json
 import logging
-import os
 import secrets
 import threading
 import time
@@ -21,6 +20,7 @@ from app.constants import (
     DEFAULT_CANVAS_WIDTH,
     validate_canvas_size,
 )
+from app.env import default_data_dir, public_app_url
 from app.generators.registry import GENERATORS
 from app.models import (
     Component,
@@ -57,18 +57,11 @@ def utcnow() -> datetime:
 
 
 def _public_app_url() -> str:
-    raw = os.environ.get("UI_MAKER_PUBLIC_URL", "http://localhost:3000").strip()
-    return (raw or "http://localhost:3000").rstrip("/")
+    return public_app_url()
 
 
 def _default_data_dir() -> Path | None:
-    raw = os.environ.get("UI_MAKER_DATA_DIR")
-    if raw is None:
-        return Path(__file__).resolve().parent.parent / ".data"
-    raw = raw.strip()
-    if raw.lower() in {"", "none", "off", "0"}:
-        return None
-    return Path(raw).expanduser()
+    return default_data_dir()
 
 
 def validate_target(target: str) -> Target:

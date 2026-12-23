@@ -1863,3 +1863,93 @@ kbd {
   font-size: 14px;
   line-height: 1;
 }
+
+/* ---------- Multi-select, grouping & marquee ---------- */
+
+.canvas-marquee {
+  position: absolute;
+  z-index: 180;
+  border: 1px solid var(--accent-2);
+  background: rgba(168, 85, 247, 0.14);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.canvas-item.is-primary.is-selected {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 0 0 4px rgba(168, 85, 247, 0.18);
+}
+
+.canvas-item.is-locked {
+  cursor: default;
+}
+
+.layer-group {
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  border-radius: 11px;
+  background: rgba(168, 85, 247, 0.05);
+  padding: 4px;
+}
+
+.layer-group-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 8px;
+}
+
+.layer-group-header.is-selected {
+  background: var(--accent-soft);
+}
+
+.layer-group-toggle,
+.layer-group-main {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.layer-group-toggle {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.layer-group-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+
+.layer-group-children {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-row.is-nested {
+  border-color: rgba(35, 35, 63, 0.65);
+  background: rgba(14, 14, 29, 0.55);
+}
+
+.layer-row.is-hidden {
+  opacity: 0.55;
+}
+
+.project-share-link {
+  color: var(--accent-2);
+  font-size: 11px;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}

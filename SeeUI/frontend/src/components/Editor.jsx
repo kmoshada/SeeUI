@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -23,6 +23,7 @@ import {
   downloadProjectArchive,
   generateCode,
   generateSessionCode,
+  getSharedProject,
 } from '../lib/api';
 import {
   COMPONENT_DEFAULTS,
@@ -57,6 +58,31 @@ function readSessionId() {
   return trimmed || null;
 }
 
+function readShareId() {
+  if (typeof window === 'undefined') return null;
+  const value = new URLSearchParams(window.location.search).get('project');
+  const trimmed = value ? value.trim() : '';
+  return trimmed || null;
+}
+
+function expandSelection(components, ids) {
+  if (!ids.length) return [];
+  const selected = new Set(ids);
+  const groups = new Set();
+  for (const component of components) {
+    const groupId = component.props?.__groupId;
+    if (selected.has(component.id) && groupId) groups.add(groupId);
+  }
+  if (!groups.size) return ids;
+  const expanded = components
+    .filter(
+      (component) =>
+        selected.has(component.id) || groups.has(component.props?.__groupId)
+    )
+    .map((component) => component.id);
+  return expanded.length ? expanded : ids;
+}
+
 export default function Editor() {
   const {
     components,
@@ -65,12 +91,14 @@ export default function Editor() {
     canUndo,
     canRedo,
     addComponent,
-    moveComponent,
+    addComponents,
+    moveComponents,
     resizeComponent,
     updateProps,
     updateGeometry,
-    deleteComponent,
-    duplicateComponent,
+    deleteComponents,
+    duplicateComponents,
+    patchComponentProps,
     bringForward,
     sendBackward,
     clear,
@@ -81,9 +109,12 @@ export default function Editor() {
   } = useDocumentHistory();
 
   const [sessionId] = useState(readSessionId);
+  const [shareId] = useState(readShareId);
   const isLive = Boolean(sessionId);
 
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const selectedId = selectedIds[selectedIds.length - 1] ?? null;
+  const clipboardRef = useRef([]);
   const [target, setTarget] = useState('kivy');
   const [panelTab, setPanelTab] = useState('properties');
   const [files, setFiles] = useState({});
@@ -93,6 +124,7 @@ export default function Editor() {
   const [generatedSignature, setGeneratedSignature] = useState(null);
   const [dragPreview, setDragPreview] = useState(null);
   const [documentName, setDocumentName] = useState('Untitled design');
+  const [documentId, setDocumentId] = useState(null);
   const [isPreview, setIsPreview] = useState(false);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [activeModal, setActiveModal] = useState(null);
@@ -132,6 +164,10 @@ export default function Editor() {
     () => components.find((component) => component.id === selectedId) ?? null,
     [components, selectedId]
   );
+  const selectedComponents = useMemo(
+    () => components.filter((component) => selectedIds.includes(component.id)),
+    [components, selectedIds]
+  );
 
   const targetMeta = TARGETS.find((item) => item.id === target) ?? TARGETS[0];
   const currentSignature = useMemo(
@@ -141,10 +177,13 @@ export default function Editor() {
   const isStale = Boolean(generatedSignature) && generatedSignature !== currentSignature;
 
   useEffect(() => {
-    if (selectedId && !components.some((component) => component.id === selectedId)) {
-      setSelectedId(null);
-    }
-  }, [components, selectedId]);
+    setSelectedIds((current) => {
+      const valid = current.filter((id) =>
+        components.some((component) => component.id === id)
+      );
+      return valid.length === current.length ? current : valid;
+    });
+  }, [components]);
 
   useEffect(() => {
     const approved = live.session;
@@ -168,6 +207,24 @@ export default function Editor() {
     );
   }, [live.session]);
 
+  const applyMoveUpdates = useCallback(
+    (updates) => {
+      if (!updates.length) return;
+      moveComponents(updates);
+      if (isLive) {
+        sendOperations(
+          updates.map((update) => ({
+            op: 'update',
+            id: update.id,
+            x: update.x,
+            y: update.y,
+          }))
+        );
+      }
+    },
+    [isLive, moveComponents, sendOperations]
+  );
+
   const handleAddComponent = useCallback(
     (component) => {
       addComponent(component);
@@ -176,12 +233,42 @@ export default function Editor() {
     [addComponent, isLive, sendOperations]
   );
 
-  const handleMoveComponent = useCallback(
-    (id, x, y) => {
-      moveComponent(id, x, y);
-      if (isLive) sendOperations([{ op: 'update', id, x, y }]);
+  const handleSelect = useCallback(
+    (id, event) => {
+      const additive = Boolean(event?.shiftKey || event?.metaKey || event?.ctrlKey);
+      if (!id) {
+        if (!additive) setSelectedIds([]);
+        return;
+      }
+      const expanded = expandSelection(components, [id]);
+      if (!additive) {
+        setSelectedIds(expanded);
+        return;
+      }
+      setSelectedIds((current) => {
+        const currentSet = new Set(current);
+        const allSelected = expanded.every((item) => currentSet.has(item));
+        if (allSelected) {
+          expanded.forEach((item) => currentSet.delete(item));
+          return Array.from(currentSet);
+        }
+        expanded.forEach((item) => currentSet.add(item));
+        return Array.from(currentSet);
+      });
     },
-    [isLive, moveComponent, sendOperations]
+    [components]
+  );
+
+  const handleSelectMany = useCallback(
+    (ids, additive) => {
+      const expanded = expandSelection(components, ids);
+      if (!additive) {
+        setSelectedIds(expanded);
+        return;
+      }
+      setSelectedIds((current) => Array.from(new Set([...current, ...expanded])));
+    },
+    [components]
   );
 
   const handleResizeComponent = useCallback(
@@ -208,25 +295,249 @@ export default function Editor() {
     [isLive, sendOperations, updateGeometry]
   );
 
+  const applyPropUpdates = useCallback(
+    (updates) => {
+      if (!updates.length) return;
+      patchComponentProps(updates);
+      if (!isLive) return;
+      const operations = updates.map((update) => {
+        if (!update.removeKeys?.length) {
+          return { op: 'update', id: update.id, props: update.patch ?? {} };
+        }
+        const component = components.find((item) => item.id === update.id);
+        const props = { ...(component?.props ?? {}), ...(update.patch ?? {}) };
+        for (const key of update.removeKeys) delete props[key];
+        return { op: 'update', id: update.id, props, replace_props: true };
+      });
+      sendOperations(operations);
+    },
+    [components, isLive, patchComponentProps, sendOperations]
+  );
+
+  const handleDeleteSelection = useCallback(
+    (idsToDelete = selectedIds) => {
+      const targetIds = components
+        .filter((component) => idsToDelete.includes(component.id))
+        .map((component) => component.id);
+      if (!targetIds.length) return;
+      deleteComponents(targetIds);
+      if (isLive) {
+        sendOperations(targetIds.map((id) => ({ op: 'delete', id })));
+      }
+      const targetSet = new Set(targetIds);
+      setSelectedIds((current) => current.filter((id) => !targetSet.has(id)));
+    },
+    [components, deleteComponents, isLive, selectedIds, sendOperations]
+  );
+
   const handleDelete = useCallback(
     (id) => {
-      deleteComponent(id);
-      if (isLive) sendOperations([{ op: 'delete', id }]);
-      setSelectedId((current) => (current === id ? null : current));
+      handleDeleteSelection([id]);
     },
-    [deleteComponent, isLive, sendOperations]
+    [handleDeleteSelection]
+  );
+
+  const handleDuplicateSelection = useCallback(
+    (idsToDuplicate = selectedIds) => {
+      const targets = components.filter((component) =>
+        idsToDuplicate.includes(component.id)
+      );
+      if (!targets.length) return;
+      const items = duplicateComponents(targets.map((component) => component.id));
+      if (isLive) {
+        sendOperations(
+          items.map((item) => ({
+            op: 'duplicate',
+            id: item.sourceId,
+            new_id: item.newId,
+          }))
+        );
+      }
+      setSelectedIds(items.map((item) => item.newId));
+    },
+    [components, duplicateComponents, isLive, selectedIds, sendOperations]
   );
 
   const handleDuplicate = useCallback(
     (id) => {
-      if (!components.some((component) => component.id === id)) return;
-      const newComponentId = newId();
-      const copyId = duplicateComponent(id, newComponentId);
-      if (isLive) sendOperations([{ op: 'duplicate', id, new_id: newComponentId }]);
-      setSelectedId(copyId);
+      handleDuplicateSelection([id]);
     },
-    [components, duplicateComponent, isLive, sendOperations]
+    [handleDuplicateSelection]
   );
+
+  const handleGroup = useCallback(() => {
+    const targets = components.filter((component) =>
+      selectedIds.includes(component.id)
+    );
+    if (targets.length < 2) return;
+    const groupId = `g-${newId()}`;
+    applyPropUpdates(
+      targets.map((component) => ({
+        id: component.id,
+        patch: { __groupId: groupId },
+      }))
+    );
+  }, [applyPropUpdates, components, selectedIds]);
+
+  const handleUngroup = useCallback(() => {
+    const groupIds = new Set(
+      components
+        .filter(
+          (component) =>
+            selectedIds.includes(component.id) && component.props?.__groupId
+        )
+        .map((component) => component.props.__groupId)
+    );
+    if (!groupIds.size) return;
+    const targets = components.filter((component) =>
+      groupIds.has(component.props?.__groupId)
+    );
+    applyPropUpdates(
+      targets.map((component) => ({
+        id: component.id,
+        removeKeys: ['__groupId'],
+      }))
+    );
+  }, [applyPropUpdates, components, selectedIds]);
+
+  const handleToggleFlag = useCallback(
+    (id, key) => {
+      const component = components.find((item) => item.id === id);
+      if (!component) return;
+      const nextValue = !component.props?.[key];
+      applyPropUpdates([{ id, patch: { [key]: nextValue } }]);
+      if (key === '__hidden' && nextValue) {
+        setSelectedIds((current) => current.filter((item) => item !== id));
+      }
+    },
+    [applyPropUpdates, components]
+  );
+
+  const handleToggleLock = useCallback(
+    (id) => handleToggleFlag(id, '__locked'),
+    [handleToggleFlag]
+  );
+
+  const handleToggleHidden = useCallback(
+    (id) => handleToggleFlag(id, '__hidden'),
+    [handleToggleFlag]
+  );
+
+  const handleAlignSelection = useCallback(
+    (mode) => {
+      const targets = components.filter(
+        (component) =>
+          selectedIds.includes(component.id) && !component.props?.__locked
+      );
+      if (targets.length < 2) return;
+      const left = Math.min(...targets.map((component) => component.x));
+      const right = Math.max(
+        ...targets.map((component) => component.x + component.width)
+      );
+      const top = Math.min(...targets.map((component) => component.y));
+      const bottom = Math.max(
+        ...targets.map((component) => component.y + component.height)
+      );
+      const centerX = (left + right) / 2;
+      const centerY = (top + bottom) / 2;
+      const updates = targets.map((component) => {
+        let x = component.x;
+        let y = component.y;
+        if (mode === 'left') x = left;
+        else if (mode === 'right') x = right - component.width;
+        else if (mode === 'center') x = centerX - component.width / 2;
+        else if (mode === 'top') y = top;
+        else if (mode === 'bottom') y = bottom - component.height;
+        else if (mode === 'middle') y = centerY - component.height / 2;
+        return {
+          id: component.id,
+          x: Math.round(clamp(x, 0, canvasWidth - component.width)),
+          y: Math.round(clamp(y, 0, canvasHeight - component.height)),
+        };
+      });
+      applyMoveUpdates(updates);
+    },
+    [applyMoveUpdates, canvasHeight, canvasWidth, components, selectedIds]
+  );
+
+  const handleDistributeSelection = useCallback(
+    (axis) => {
+      const targets = components.filter(
+        (component) =>
+          selectedIds.includes(component.id) && !component.props?.__locked
+      );
+      if (targets.length < 3) return;
+      const horizontal = axis === 'horizontal';
+      const sorted = [...targets].sort((a, b) =>
+        horizontal ? a.x - b.x : a.y - b.y
+      );
+      const start = horizontal
+        ? Math.min(...sorted.map((component) => component.x))
+        : Math.min(...sorted.map((component) => component.y));
+      const end = horizontal
+        ? Math.max(...sorted.map((component) => component.x + component.width))
+        : Math.max(...sorted.map((component) => component.y + component.height));
+      const totalSize = sorted.reduce(
+        (sum, component) => sum + (horizontal ? component.width : component.height),
+        0
+      );
+      const gap = (end - start - totalSize) / (sorted.length - 1);
+      let cursor = start;
+      const updates = sorted.map((component) => {
+        const position = Math.round(cursor);
+        cursor += (horizontal ? component.width : component.height) + gap;
+        return horizontal
+          ? { id: component.id, x: position, y: component.y }
+          : { id: component.id, x: component.x, y: position };
+      });
+      applyMoveUpdates(updates);
+    },
+    [applyMoveUpdates, components, selectedIds]
+  );
+
+  const handleCopySelection = useCallback(() => {
+    const targets = components.filter((component) =>
+      selectedIds.includes(component.id)
+    );
+    if (!targets.length) return;
+    clipboardRef.current = targets.map((component) =>
+      JSON.parse(JSON.stringify(component))
+    );
+  }, [components, selectedIds]);
+
+  const handlePasteClipboard = useCallback(() => {
+    const source = clipboardRef.current;
+    if (!source.length) return;
+    const groupMap = new Map();
+    const additions = source.map((component) => {
+      const props = { ...component.props };
+      if (props.__groupId) {
+        if (!groupMap.has(props.__groupId)) {
+          groupMap.set(props.__groupId, `g-${newId()}`);
+        }
+        props.__groupId = groupMap.get(props.__groupId);
+      }
+      return {
+        ...component,
+        id: newId(),
+        x: component.x + 20,
+        y: component.y + 20,
+        props,
+      };
+    });
+    addComponents(additions);
+    if (isLive) {
+      sendOperations(
+        additions.map((component) => ({ op: 'add', component }))
+      );
+    }
+    setSelectedIds(additions.map((component) => component.id));
+  }, [addComponents, isLive, sendOperations]);
+
+  const handleCutSelection = useCallback(() => {
+    handleCopySelection();
+    handleDeleteSelection();
+  }, [handleCopySelection, handleDeleteSelection]);
 
   const handleBringForward = useCallback(
     (id) => {
@@ -246,7 +557,7 @@ export default function Editor() {
 
   const handleClear = useCallback(() => {
     clear();
-    setSelectedId(null);
+    setSelectedIds([]);
     if (isLive) sendOperations([{ op: 'clear' }]);
   }, [clear, isLive, sendOperations]);
 
@@ -294,7 +605,7 @@ export default function Editor() {
       const y = (canvasHeight - defaults.height) / 2 + offset - 80;
       const component = createComponent(type, x, y, canvasWidth, canvasHeight);
       handleAddComponent(component);
-      setSelectedId(component.id);
+      setSelectedIds([component.id]);
     },
     [canvasHeight, canvasWidth, components.length, handleAddComponent]
   );
@@ -335,7 +646,7 @@ export default function Editor() {
         }
         const component = createComponent(type, x, y, canvasWidth, canvasHeight);
         handleAddComponent(component);
-        setSelectedId(component.id);
+        setSelectedIds([component.id]);
         return;
       }
 
@@ -343,29 +654,45 @@ export default function Editor() {
         const component = components.find((item) => item.id === active.id);
         if (!component) return;
         const safeZoom = zoom > 0 ? zoom : 1;
-        let x = clamp(
-          component.x + delta.x / safeZoom,
-          0,
-          canvasWidth - component.width
+        const rawDx = delta.x / safeZoom;
+        const rawDy = delta.y / safeZoom;
+        const movingIds =
+          selectedIds.length > 1 && selectedIds.includes(component.id)
+            ? selectedIds
+            : [component.id];
+        const moving = components.filter(
+          (item) => movingIds.includes(item.id) && !item.props?.__locked
         );
-        let y = clamp(
-          component.y + delta.y / safeZoom,
-          0,
-          canvasHeight - component.height
+        if (!moving.length) return;
+
+        const minX = Math.min(...moving.map((item) => item.x));
+        const maxX = Math.max(...moving.map((item) => item.x + item.width));
+        const minY = Math.min(...moving.map((item) => item.y));
+        const maxY = Math.max(...moving.map((item) => item.y + item.height));
+        let dx = snapEnabled
+          ? snapToGrid(component.x + rawDx, SNAP_GRID) - component.x
+          : Math.round(rawDx);
+        let dy = snapEnabled
+          ? snapToGrid(component.y + rawDy, SNAP_GRID) - component.y
+          : Math.round(rawDy);
+        dx = clamp(dx, -minX, canvasWidth - maxX);
+        dy = clamp(dy, -minY, canvasHeight - maxY);
+        applyMoveUpdates(
+          moving.map((item) => ({
+            id: item.id,
+            x: item.x + dx,
+            y: item.y + dy,
+          }))
         );
-        if (snapEnabled) {
-          x = clamp(snapToGrid(x, SNAP_GRID), 0, canvasWidth - component.width);
-          y = clamp(snapToGrid(y, SNAP_GRID), 0, canvasHeight - component.height);
-        }
-        handleMoveComponent(component.id, x, y);
       }
     },
     [
+      applyMoveUpdates,
       canvasHeight,
       canvasWidth,
       components,
       handleAddComponent,
-      handleMoveComponent,
+      selectedIds,
       snapEnabled,
       zoom,
     ]
@@ -470,7 +797,8 @@ export default function Editor() {
           if (design.target) setTarget(design.target);
         }
         setDocumentName(design.name || 'Untitled design');
-        setSelectedId(null);
+        setDocumentId(design.id || null);
+        setSelectedIds([]);
         setPanelTab('properties');
         setIsPreview(false);
         setError('');
@@ -489,27 +817,75 @@ export default function Editor() {
   );
 
   useEffect(() => {
+    if (!shareId || isLive) return undefined;
+    let cancelled = false;
+    getSharedProject(shareId)
+      .then((payload) => {
+        if (cancelled || !payload?.project) return;
+        handleLoadDesign({ ...payload.project, id: undefined });
+      })
+      .catch((err) => {
+        if (!cancelled) setError(`Could not load shared project: ${describeApiError(err)}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [handleLoadDesign, isLive, shareId]);
+
+  useEffect(() => {
     const handleKeyDown = (event) => {
       if (isEditableElement(event.target)) return;
       const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      const hasSelection = selectedIds.length > 0;
 
-      if (mod && event.key.toLowerCase() === 'z') {
+      if (mod && key === 'z') {
         if (isLive) return;
         event.preventDefault();
         if (event.shiftKey) redo();
         else undo();
         return;
       }
-      if (mod && event.key.toLowerCase() === 'y') {
+      if (mod && key === 'y') {
         if (isLive) return;
         event.preventDefault();
         redo();
         return;
       }
-      if (mod && event.key.toLowerCase() === 'd') {
-        if (!selectedId) return;
+      if (mod && key === 's') {
         event.preventDefault();
-        handleDuplicate(selectedId);
+        setActiveModal('projects');
+        return;
+      }
+      if (mod && key === 'd') {
+        if (!hasSelection) return;
+        event.preventDefault();
+        handleDuplicateSelection();
+        return;
+      }
+      if (mod && key === 'c') {
+        if (!hasSelection) return;
+        event.preventDefault();
+        handleCopySelection();
+        return;
+      }
+      if (mod && key === 'x') {
+        if (!hasSelection) return;
+        event.preventDefault();
+        handleCutSelection();
+        return;
+      }
+      if (mod && key === 'v') {
+        if (!clipboardRef.current.length) return;
+        event.preventDefault();
+        handlePasteClipboard();
+        return;
+      }
+      if (mod && key === 'g') {
+        if (!hasSelection) return;
+        event.preventDefault();
+        if (event.shiftKey) handleUngroup();
+        else handleGroup();
         return;
       }
       if (mod && (event.key === '=' || event.key === '+')) {
@@ -528,21 +904,24 @@ export default function Editor() {
         return;
       }
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (!selectedId) return;
+        if (!hasSelection) return;
         event.preventDefault();
-        handleDelete(selectedId);
+        handleDeleteSelection();
         return;
       }
       if (event.key === 'Escape') {
-        setSelectedId(null);
+        setSelectedIds([]);
         return;
       }
       if (
-        selectedId &&
+        hasSelection &&
         ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
       ) {
-        const component = components.find((item) => item.id === selectedId);
-        if (!component) return;
+        const targets = components.filter(
+          (item) =>
+            selectedIds.includes(item.id) && !item.props?.__locked
+        );
+        if (!targets.length) return;
         event.preventDefault();
         const step = event.shiftKey ? 10 : 1;
         let dx = 0;
@@ -551,10 +930,12 @@ export default function Editor() {
         else if (event.key === 'ArrowRight') dx = step;
         else if (event.key === 'ArrowUp') dy = -step;
         else if (event.key === 'ArrowDown') dy = step;
-        handleMoveComponent(
-          component.id,
-          clamp(component.x + dx, 0, canvasWidth - component.width),
-          clamp(component.y + dy, 0, canvasHeight - component.height)
+        applyMoveUpdates(
+          targets.map((component) => ({
+            id: component.id,
+            x: clamp(component.x + dx, 0, canvasWidth - component.width),
+            y: clamp(component.y + dy, 0, canvasHeight - component.height),
+          }))
         );
       }
     };
@@ -562,16 +943,21 @@ export default function Editor() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    applyMoveUpdates,
     canvasHeight,
     canvasWidth,
     components,
-    handleDelete,
-    handleDuplicate,
-    handleMoveComponent,
+    handleCopySelection,
+    handleCutSelection,
+    handleDeleteSelection,
+    handleDuplicateSelection,
+    handleGroup,
+    handlePasteClipboard,
+    handleUngroup,
     handleZoomChange,
     isLive,
     redo,
-    selectedId,
+    selectedIds,
     undo,
     zoom,
   ]);
@@ -655,10 +1041,14 @@ export default function Editor() {
                   <LayersPanel
                     components={components}
                     selectedId={selectedId}
-                    onSelect={setSelectedId}
+                    selectedIds={selectedIds}
+                    onSelect={handleSelect}
+                    onSelectMany={handleSelectMany}
                     onBringForward={handleBringForward}
                     onSendBackward={handleSendBackward}
                     onDelete={handleDelete}
+                    onToggleLock={handleToggleLock}
+                    onToggleHidden={handleToggleHidden}
                   />
                 )}
               </div>
@@ -668,7 +1058,9 @@ export default function Editor() {
           <Canvas
             components={components}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            selectedIds={selectedIds}
+            onSelect={handleSelect}
+            onSelectMany={handleSelectMany}
             onResize={handleResizeComponent}
             canvasWidth={canvasWidth}
             canvasHeight={canvasHeight}
@@ -707,12 +1099,19 @@ export default function Editor() {
               {panelTab === 'properties' ? (
                 <PropertiesPanel
                   component={selected}
+                  selectedComponents={selectedComponents}
                   onChangeProps={handleUpdateProps}
                   onChangeGeometry={handleUpdateGeometry}
                   onDuplicate={handleDuplicate}
                   onDelete={handleDelete}
                   onBringForward={handleBringForward}
                   onSendBackward={handleSendBackward}
+                  onAlign={handleAlignSelection}
+                  onDistribute={handleDistributeSelection}
+                  onGroup={handleGroup}
+                  onUngroup={handleUngroup}
+                  onDuplicateSelection={handleDuplicateSelection}
+                  onDeleteSelection={handleDeleteSelection}
                   canvasWidth={canvasWidth}
                   canvasHeight={canvasHeight}
                 />
@@ -774,7 +1173,9 @@ export default function Editor() {
         open={activeModal === 'projects'}
         onClose={() => setActiveModal(null)}
         onLoad={handleLoadDesign}
+        onSaved={(saved) => setDocumentId(saved.id)}
         design={{
+          id: documentId || undefined,
           name: documentName,
           target,
           canvasWidth,

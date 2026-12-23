@@ -1,8 +1,19 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.projects_store import ProjectStore
+from app.routes import projects as projects_routes
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolated_projects(tmp_path, monkeypatch):
+    store = ProjectStore(tmp_path)
+    monkeypatch.setattr(projects_routes, "project_store", store)
+    yield
+    store.close()
 
 COMPONENTS = [
     {
@@ -110,6 +121,78 @@ def test_missing_project_returns_404():
     assert response.status_code == 404
 
 
+def test_project_versions_restore_delete_and_share(monkeypatch):
+    monkeypatch.setenv("SEEUI_PUBLIC_URL", "http://editor.test")
+    project = {
+        "id": "versioned-project",
+        "name": "First name",
+        "target": "react",
+        "canvas_width": 500,
+        "canvas_height": 700,
+        "components": COMPONENTS,
+    }
+    first = client.post("/api/projects", json=project)
+    assert first.status_code == 201
+    assert first.json()["version"] == 1
+
+    updated = {**project, "name": "Second name"}
+    second = client.post("/api/projects", json=updated)
+    assert second.status_code == 201
+    assert second.json()["version"] == 2
+
+    loaded = client.get("/api/projects/versioned-project").json()
+    assert loaded["name"] == "Second name"
+    assert loaded["canvas_width"] == 500
+    assert loaded["canvas_height"] == 700
+    assert loaded["created_at"]
+    assert loaded["updated_at"]
+
+    versions = client.get("/api/projects/versioned-project/versions").json()
+    assert [item["version"] for item in versions] == [2, 1]
+    assert versions[0]["name"] == "Second name"
+
+    old = client.get("/api/projects/versioned-project/versions/1").json()
+    assert old["name"] == "First name"
+
+    restored = client.post("/api/projects/versioned-project/versions/1/restore")
+    assert restored.status_code == 201
+    assert restored.json()["version"] == 3
+    assert client.get("/api/projects/versioned-project").json()["name"] == "First name"
+
+    share = client.post("/api/projects/versioned-project/share")
+    assert share.status_code == 201
+    share_payload = share.json()
+    assert share_payload["share_url"].startswith("http://editor.test/?project=")
+    shared = client.get(f"/api/projects/shares/{share_payload['share_id']}")
+    assert shared.status_code == 200
+    assert shared.json()["project"]["name"] == "First name"
+
+    deleted = client.delete("/api/projects/versioned-project")
+    assert deleted.status_code == 200
+    assert client.get("/api/projects/versioned-project").status_code == 404
+    assert client.get(f"/api/projects/shares/{share_payload['share_id']}").status_code == 404
+
+
+def test_project_store_persists_across_instances(tmp_path):
+    from app.models import Project
+    from app.projects_store import ProjectStore
+
+    store = ProjectStore(tmp_path)
+    saved, version = store.save_project(
+        Project(id="disk-project", name="Disk", target="kivy", components=[])
+    )
+    assert saved.id == "disk-project"
+    assert version == 1
+    store.close()
+
+    reopened = ProjectStore(tmp_path)
+    loaded = reopened.get_project("disk-project")
+    assert loaded is not None
+    assert loaded.name == "Disk"
+    assert len(reopened.list_versions("disk-project")) == 1
+    reopened.close()
+
+
 def test_templates_catalog_and_detail():
     listed = client.get("/api/templates")
     assert listed.status_code == 200
@@ -140,8 +223,8 @@ def test_generate_archive_for_all_targets():
     import zipfile
 
     for target, expected_paths in (
-        ("kivy", {"main.py", "requirements.txt", "ui-maker.design.json", "README.md"}),
-        ("flet", {"main.py", "requirements.txt", "ui-maker.design.json", "README.md"}),
+        ("kivy", {"main.py", "requirements.txt", "seeui.design.json", "README.md"}),
+        ("flet", {"main.py", "requirements.txt", "seeui.design.json", "README.md"}),
         (
             "react",
             {
@@ -151,10 +234,10 @@ def test_generate_archive_for_all_targets():
                 "src/App.jsx",
                 "src/index.css",
                 "vite.config.js",
-                "ui-maker.design.json",
+                "seeui.design.json",
             },
         ),
-        ("flutter", {"pubspec.yaml", "lib/main.dart", "ui-maker.design.json"}),
+        ("flutter", {"pubspec.yaml", "lib/main.dart", "seeui.design.json"}),
     ):
         response = client.post(
             "/api/generate/archive",
@@ -172,8 +255,8 @@ def test_generate_archive_for_all_targets():
         archive = zipfile.ZipFile(io.BytesIO(response.content))
         names = set(archive.namelist())
         assert expected_paths <= names, (target, names)
-        assert "ui-maker.design.json" in names
-        design = json.loads(archive.read("ui-maker.design.json"))
+        assert "seeui.design.json" in names
+        design = json.loads(archive.read("seeui.design.json"))
         assert design["target"] == target
         assert design["name"] == "Checkout Flow"
         assert design["canvas_width"] == 500

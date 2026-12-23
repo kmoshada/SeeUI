@@ -17,11 +17,13 @@ served at <http://localhost:8000/mcp> (Streamable HTTP) by the same process.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `UI_MAKER_PUBLIC_URL` | `http://localhost:3000` | Base URL for session `live_url` links |
-| `UI_MAKER_MCP_TOKEN` | empty (open) | Optional bearer token required on `/mcp` |
-| `UI_MAKER_DATA_DIR` | `backend/.data` | JSON session storage; `off` disables persistence |
-| `UI_MAKER_MCP_ALLOWED_HOSTS` | empty | Comma-separated allowed `Host` values on `/mcp` |
-| `UI_MAKER_MCP_ALLOWED_ORIGINS` | empty | Comma-separated allowed `Origin` values on `/mcp` |
+| `SEEUI_PUBLIC_URL` | `http://localhost:3000` | Base URL for session `live_url` and project share links |
+| `SEEUI_MCP_TOKEN` | empty (open) | Optional bearer token required on `/mcp` |
+| `SEEUI_DATA_DIR` | `backend/.data` | JSON session + SQLite project storage; `off` disables persistence |
+| `SEEUI_MCP_ALLOWED_HOSTS` | empty | Comma-separated allowed `Host` values on `/mcp` |
+| `SEEUI_MCP_ALLOWED_ORIGINS` | empty | Comma-separated allowed `Origin` values on `/mcp` |
+
+Legacy `UI_MAKER_*` environment variable names are still accepted as fallbacks.
 
 When allowed hosts/origins are set, MCP DNS-rebinding protection is enabled.
 The REST API, WebSocket, and browser editor are unauthenticated; deploy behind

@@ -76,7 +76,28 @@ class Project(BaseModel):
     id: str
     name: str
     target: Target = "react"
+    canvas_width: CanvasDimension = DEFAULT_CANVAS_WIDTH
+    canvas_height: CanvasDimension = DEFAULT_CANVAS_HEIGHT
     components: list[Component] = Field(default_factory=list)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ProjectVersion(BaseModel):
+    version: int
+    name: str
+    target: Target
+    canvas_width: float
+    canvas_height: float
+    component_count: int
+    created_at: datetime
+
+
+class ProjectShare(BaseModel):
+    share_id: str
+    project_id: str
+    share_url: str
+    created_at: datetime
 
 
 class SessionState(BaseModel):
