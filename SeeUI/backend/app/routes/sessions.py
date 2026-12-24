@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Query
 
 from app.models import (
@@ -29,6 +31,12 @@ def create_session(payload: SessionCreate) -> SessionView:
 @router.get("", response_model=list[SessionSummary])
 def list_sessions() -> list[SessionSummary]:
     return manager.list_sessions()
+
+
+@router.get("/active")
+def get_active_session() -> dict[str, Any]:
+    info = manager.active_session_info()
+    return {"active": info}
 
 
 @router.get("/{session_id}", response_model=SessionView)

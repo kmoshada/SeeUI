@@ -12,7 +12,7 @@ COPY app ./app
 RUN uv sync --frozen --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH" \
-    UI_MAKER_DATA_DIR=/data
+    SEEUI_DATA_DIR=/data
 
 VOLUME ["/data"]
 

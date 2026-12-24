@@ -489,17 +489,107 @@ function renderRow(row, props, setProp) {
   );
 }
 
+function MultiSelectionPanel({
+  selected,
+  onAlign,
+  onDistribute,
+  onGroup,
+  onUngroup,
+  onDuplicate,
+  onDelete,
+}) {
+  const canGroup = selected.length >= 2;
+  const canUngroup = selected.some((component) => component.props?.__groupId);
+
+  return (
+    <div className="properties">
+      <div className="panel-header">
+        <p className="panel-kicker">Inspector</p>
+        <div className="panel-heading">
+          <h2 className="panel-title">Multi-selection</h2>
+          <span className="type-badge">{selected.length} selected</span>
+        </div>
+      </div>
+
+      <section className="prop-group">
+        <h4>Align selection</h4>
+        <div className="align-grid" role="group" aria-label="Align selection">
+          <button type="button" className="btn btn-ghost btn-small" title="Align left" aria-label="Align left" onClick={() => onAlign('left')}>⇤</button>
+          <button type="button" className="btn btn-ghost btn-small" title="Align horizontal center" aria-label="Align horizontal center" onClick={() => onAlign('center')}>↔</button>
+          <button type="button" className="btn btn-ghost btn-small" title="Align right" aria-label="Align right" onClick={() => onAlign('right')}>⇥</button>
+          <button type="button" className="btn btn-ghost btn-small" title="Align top" aria-label="Align top" onClick={() => onAlign('top')}>⇧</button>
+          <button type="button" className="btn btn-ghost btn-small" title="Align vertical center" aria-label="Align vertical center" onClick={() => onAlign('middle')}>↕</button>
+          <button type="button" className="btn btn-ghost btn-small" title="Align bottom" aria-label="Align bottom" onClick={() => onAlign('bottom')}>⇩</button>
+        </div>
+        <div className="panel-actions">
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => onDistribute('horizontal')}>
+            Distribute horizontal
+          </button>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => onDistribute('vertical')}>
+            Distribute vertical
+          </button>
+        </div>
+      </section>
+
+      <section className="prop-group">
+        <h4>Group</h4>
+        <div className="panel-actions">
+          <button type="button" className="btn btn-ghost" onClick={onGroup} disabled={!canGroup}>
+            Group selection
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onUngroup} disabled={!canUngroup}>
+            Ungroup
+          </button>
+        </div>
+      </section>
+
+      <section className="prop-group">
+        <h4>Arrange</h4>
+        <div className="panel-actions">
+          <button type="button" className="btn btn-ghost" onClick={onDuplicate}>
+            Duplicate selection
+          </button>
+          <button type="button" className="btn btn-danger" onClick={onDelete}>
+            Delete selection
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function PropertiesPanel({
   component,
+  selectedComponents = null,
   onChangeProps,
   onChangeGeometry,
   onDuplicate,
   onDelete,
   onBringForward,
   onSendBackward,
+  onAlign,
+  onDistribute,
+  onGroup,
+  onUngroup,
+  onDuplicateSelection,
+  onDeleteSelection,
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
 }) {
+  const multi = Array.isArray(selectedComponents) ? selectedComponents : [];
+  if (multi.length > 1) {
+    return (
+      <MultiSelectionPanel
+        selected={multi}
+        onAlign={onAlign}
+        onDistribute={onDistribute}
+        onGroup={onGroup}
+        onUngroup={onUngroup}
+        onDuplicate={onDuplicateSelection}
+        onDelete={onDeleteSelection}
+      />
+    );
+  }
   if (!component) {
     return (
       <div className="properties">
@@ -528,6 +618,12 @@ export function PropertiesPanel({
             </li>
             <li>
               <kbd>Arrows</kbd> nudge (Shift = 10px)
+            </li>
+            <li>
+              <kbd>Shift</kbd> + click to multi-select, drag to marquee
+            </li>
+            <li>
+              <kbd>Ctrl</kbd> + <kbd>G</kbd> group, add <kbd>Shift</kbd> to ungroup
             </li>
           </ul>
         </div>

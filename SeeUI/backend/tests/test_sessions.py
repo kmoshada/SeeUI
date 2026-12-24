@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.websockets import WebSocketDisconnect
 
+from app.env import get_env
 from app.main import app
 from app.mcp_server import mcp
 from app.models import Component, UpdateOperation
@@ -14,9 +15,20 @@ from app.widgets import WIDGET_SPECS
 client = TestClient(app)
 
 
+def test_env_prefers_seeui_and_falls_back_to_legacy(monkeypatch):
+    monkeypatch.delenv("SEEUI_TEST_SETTING", raising=False)
+    monkeypatch.delenv("UI_MAKER_TEST_SETTING", raising=False)
+    assert get_env("TEST_SETTING", "default") == "default"
+    monkeypatch.setenv("UI_MAKER_TEST_SETTING", "legacy")
+    assert get_env("TEST_SETTING") == "legacy"
+    monkeypatch.setenv("SEEUI_TEST_SETTING", "new")
+    assert get_env("TEST_SETTING") == "new"
+
+
 @pytest.fixture(autouse=True)
 def isolated_sessions(tmp_path, monkeypatch):
-    monkeypatch.setenv("UI_MAKER_PUBLIC_URL", "http://editor.test")
+    monkeypatch.setenv("SEEUI_PUBLIC_URL", "http://editor.test")
+    monkeypatch.setattr("app.mcp_server._open_browser", lambda url: False)
     monkeypatch.setattr(manager, "data_dir", tmp_path / "sessions-data")
     manager.reset()
     yield
@@ -856,7 +868,7 @@ def test_mcp_open_session_cleans_up_on_invalid_widgets():
 
 
 def test_mcp_http_bearer_token(monkeypatch):
-    monkeypatch.setenv("UI_MAKER_MCP_TOKEN", "secret-token")
+    monkeypatch.setenv("SEEUI_MCP_TOKEN", "secret-token")
     init_body = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -888,14 +900,214 @@ def test_mcp_http_bearer_token(monkeypatch):
             headers={**headers, "Authorization": "Bearer secret-token"},
         )
         assert authorized.status_code == 200
-        assert "ui-maker" in authorized.text
+        assert "seeui" in authorized.text
         assert "live design canvas" in authorized.text
 
         # Without a configured token, the MCP endpoint is open.
-        monkeypatch.delenv("UI_MAKER_MCP_TOKEN", raising=False)
+        monkeypatch.delenv("SEEUI_MCP_TOKEN", raising=False)
         open_response = http.post("/mcp", json=init_body, headers=headers)
         assert open_response.status_code == 200
-        assert "ui-maker" in open_response.text
+        assert "seeui" in open_response.text
+
+
+def test_mcp_open_reuses_active_session_and_auto_opens(monkeypatch):
+    opened_urls: list[str] = []
+    monkeypatch.setattr(
+        "app.mcp_server._open_browser",
+        lambda url: opened_urls.append(url) or True,
+    )
+
+    first = run_tool("open_ui_session", {}).structured_content
+    first_id = first["id"]
+    assert first["existing"] is False
+    assert first["reused"] is False
+    assert first["browser_opened"] is True
+    assert first["viewers"] == 0
+    assert opened_urls == [first["live_url"]]
+
+    added = run_tool(
+        "add_widget",
+        {
+            "session_id": first_id,
+            "widget_type": "Button",
+            "props": {"label": "Live"},
+        },
+    ).structured_content
+    assert added["component"]["props"]["label"] == "Live"
+
+    reused = run_tool("open_ui_session", {}).structured_content
+    assert reused["id"] == first_id
+    assert reused["existing"] is True
+    assert reused["reused"] is True
+    assert reused["browser_opened"] is True
+    assert reused["live_url"] == first["live_url"]
+    assert reused["components"][0]["props"]["label"] == "Live"
+    assert len(opened_urls) == 2
+
+    fresh = run_tool(
+        "open_ui_session", {"name": "Second design", "new_session": True}
+    ).structured_content
+    assert fresh["id"] != first_id
+    assert fresh["existing"] is False
+    assert fresh["reused"] is False
+
+    reused_fresh = run_tool("open_ui_session", {}).structured_content
+    assert reused_fresh["id"] == fresh["id"]
+    assert reused_fresh["reused"] is True
+
+    listed = client.get("/api/sessions").json()
+    assert {item["id"] for item in listed} == {first_id, fresh["id"]}
+    assert next(item for item in listed if item["id"] == fresh["id"])["active"] is True
+    assert next(item for item in listed if item["id"] == first_id)["active"] is False
+
+
+def test_mcp_active_session_endpoint_viewers_and_wait(monkeypatch):
+    opened_urls: list[str] = []
+    monkeypatch.setattr(
+        "app.mcp_server._open_browser",
+        lambda url: opened_urls.append(url) or True,
+    )
+    assert client.get("/api/sessions/active").json() == {"active": None}
+
+    opened = run_tool("open_ui_session", {"name": "Viewed"}).structured_content
+    session_id = opened["id"]
+    assert opened["browser_opened"] is True
+
+    active = client.get("/api/sessions/active").json()["active"]
+    assert active["session_id"] == session_id
+    assert active["live_url"] == opened["live_url"]
+    assert active["viewers"] == 0
+    assert active["opened_at"]
+
+    timed_out = run_tool(
+        "wait_for_viewer", {"session_id": session_id, "timeout_seconds": 0}
+    ).structured_content
+    assert timed_out["ready"] is False
+    assert timed_out["timed_out"] is True
+    assert timed_out["viewers"] == 0
+
+    opened_urls.clear()
+    with client.websocket_connect(f"/ws/sessions/{session_id}") as ws:
+        assert ws.receive_json()["event"] == "snapshot"
+        assert ws.receive_json()["viewers"] == 1
+
+        ready = run_tool(
+            "wait_for_viewer", {"session_id": session_id, "timeout_seconds": 0}
+        ).structured_content
+        assert ready["ready"] is True
+        assert ready["timed_out"] is False
+        assert ready["viewers"] == 1
+        assert ready["live_url"] == opened["live_url"]
+
+        reused = run_tool("open_ui_session", {}).structured_content
+        assert reused["id"] == session_id
+        assert reused["reused"] is True
+        assert reused["browser_opened"] is False
+        assert reused["viewers"] == 1
+        assert opened_urls == []
+
+        active = client.get("/api/sessions/active").json()["active"]
+        assert active["session_id"] == session_id
+        assert active["viewers"] == 1
+
+        summary = next(
+            item
+            for item in client.get("/api/sessions").json()
+            if item["id"] == session_id
+        )
+        assert summary["viewers"] == 1
+        assert summary["active"] is True
+
+
+def test_wait_for_viewer_returns_when_viewer_connects():
+    opened = run_tool("open_ui_session", {"name": "Wait"}).structured_content
+    session_id = opened["id"]
+
+    async def scenario():
+        waiter = asyncio.create_task(
+            mcp.call_tool(
+                "wait_for_viewer",
+                {"session_id": session_id, "timeout_seconds": 2},
+            )
+        )
+        await asyncio.sleep(0.1)
+        sub_id, _queue = manager.subscribe(session_id)
+        try:
+            return (await waiter).structured_content
+        finally:
+            manager.unsubscribe(session_id, sub_id)
+
+    result = asyncio.run(scenario())
+    assert result["ready"] is True
+    assert result["timed_out"] is False
+    assert result["viewers"] >= 1
+
+
+def test_mcp_edits_and_followups_stream_to_same_live_session(monkeypatch):
+    opened_urls: list[str] = []
+    monkeypatch.setattr(
+        "app.mcp_server._open_browser",
+        lambda url: opened_urls.append(url) or True,
+    )
+    opened = run_tool("open_ui_session", {"name": "Live build"}).structured_content
+    session_id = opened["id"]
+    opened_urls.clear()
+
+    with client.websocket_connect(f"/ws/sessions/{session_id}") as ws:
+        assert ws.receive_json()["event"] == "snapshot"
+        assert ws.receive_json()["type"] == "presence"
+
+        added = run_tool(
+            "add_widget",
+            {
+                "session_id": session_id,
+                "widget_type": "Button",
+                "props": {"label": "First"},
+            },
+        ).structured_content
+        broadcast = ws.receive_json()
+        assert broadcast["type"] == "session"
+        assert broadcast["event"] == "operation"
+        assert broadcast["actor"] == "agent"
+        assert broadcast["session"]["id"] == session_id
+        assert broadcast["session"]["revision"] == added["revision"]
+        assert broadcast["session"]["components"][0]["props"]["label"] == "First"
+
+        follow_up = run_tool("open_ui_session", {}).structured_content
+        assert follow_up["id"] == session_id
+        assert follow_up["reused"] is True
+        assert follow_up["browser_opened"] is False
+        assert opened_urls == []
+
+        updated = run_tool(
+            "update_widget",
+            {
+                "session_id": session_id,
+                "widget_id": added["component"]["id"],
+                "props": {"label": "Changed live"},
+            },
+        ).structured_content
+        broadcast = ws.receive_json()
+        assert broadcast["session"]["id"] == session_id
+        assert broadcast["session"]["revision"] == updated["revision"]
+        assert broadcast["session"]["components"][0]["props"]["label"] == "Changed live"
+        assert updated["live_url"] == opened["live_url"]
+
+
+def test_auto_open_env_controls_browser_launch(monkeypatch):
+    import sys
+
+    import app.mcp_server as mcp_module
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("DISPLAY", ":99")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("SEEUI_AUTO_OPEN", "0")
+    assert mcp_module._can_open_browser() is False
+    monkeypatch.setenv("SEEUI_AUTO_OPEN", "1")
+    assert mcp_module._can_open_browser() is True
+    monkeypatch.delenv("DISPLAY", raising=False)
+    assert mcp_module._can_open_browser() is False
 
 
 def test_mcp_template_tools():

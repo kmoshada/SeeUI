@@ -55,9 +55,13 @@ jobs:
 
       - name: Run frontend tests
         working-directory: SeeUI/frontend
-        run: npm test -- --watchAll=false
+        run: npm test
         env:
           CI: true
+
+      - name: Typecheck frontend
+        working-directory: SeeUI/frontend
+        run: npm run typecheck
 
       - name: Build frontend
         working-directory: SeeUI/frontend

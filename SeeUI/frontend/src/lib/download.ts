@@ -1,4 +1,4 @@
-export function downloadBlob(filename, blob) {
+export function downloadBlob(filename: string, blob: Blob) {
   if (typeof document === 'undefined') return;
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -10,6 +10,10 @@ export function downloadBlob(filename, blob) {
   URL.revokeObjectURL(url);
 }
 
-export function downloadText(filename, content, type = 'text/plain;charset=utf-8') {
+export function downloadText(
+  filename: string,
+  content: string,
+  type = 'text/plain;charset=utf-8'
+) {
   downloadBlob(filename, new Blob([content], { type }));
 }

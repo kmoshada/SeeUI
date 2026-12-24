@@ -12,7 +12,7 @@ import {
   clampCanvasDimension,
 } from '../lib/constants';
 import { WidgetRenderer } from './WidgetRenderer';
-import { formatDisplayNumber } from '../lib/utils';
+import { clamp, formatDisplayNumber } from '../lib/utils';
 import { CanvasItem } from './CanvasItem';
 
 function parseDimension(raw, fallback) {
@@ -28,10 +28,21 @@ function clampZoom(value) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
 }
 
+function intersects(a, b) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
 export function Canvas({
   components,
-  selectedId,
+  selectedId = null,
+  selectedIds = null,
   onSelect,
+  onSelectMany,
   onResize,
   canvasWidth = DEFAULT_CANVAS_WIDTH,
   canvasHeight = DEFAULT_CANVAS_HEIGHT,
@@ -44,14 +55,24 @@ export function Canvas({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: 'canvas' });
   const workspaceRef = useRef(null);
+  const marqueeCleanupRef = useRef(null);
   const isEmpty = components.length === 0;
+  const activeSelection = selectedIds ?? (selectedId ? [selectedId] : []);
+  const primaryId = activeSelection[activeSelection.length - 1] ?? null;
   const [widthDraft, setWidthDraft] = useState(formatDisplayNumber(canvasWidth));
   const [heightDraft, setHeightDraft] = useState(formatDisplayNumber(canvasHeight));
+  const [marquee, setMarquee] = useState(null);
 
   useEffect(() => {
     setWidthDraft(formatDisplayNumber(canvasWidth));
     setHeightDraft(formatDisplayNumber(canvasHeight));
   }, [canvasWidth, canvasHeight]);
+
+  useEffect(() => {
+    return () => {
+      if (marqueeCleanupRef.current) marqueeCleanupRef.current();
+    };
+  }, []);
 
   const applySize = (widthValue, heightValue) => {
     const nextWidth = parseDimension(widthValue, canvasWidth);
@@ -109,6 +130,82 @@ export function Canvas({
     return () => node.removeEventListener('wheel', handleWheel);
   }, [onZoomChange, safeZoom]);
 
+  const handleStagePointerDown = (event) => {
+    if (event.target !== event.currentTarget || preview || event.button !== 0) return;
+    event.preventDefault();
+    const stage = event.currentTarget;
+    const rect = stage.getBoundingClientRect();
+    const scaleX = rect.width / Math.max(canvasWidth, 1) || safeZoom;
+    const scaleY = rect.height / Math.max(canvasHeight, 1) || safeZoom;
+    const additive = event.shiftKey || event.metaKey;
+    if (!additive) onSelect?.(null, event);
+
+    const state = {
+      startX: (event.clientX - rect.left) / scaleX,
+      startY: (event.clientY - rect.top) / scaleY,
+      currentX: 0,
+      currentY: 0,
+      additive,
+      moved: false,
+    };
+    state.startX = clamp(state.startX, 0, canvasWidth);
+    state.startY = clamp(state.startY, 0, canvasHeight);
+    state.currentX = state.startX;
+    state.currentY = state.startY;
+
+    const handleMove = (moveEvent) => {
+      const currentX = clamp((moveEvent.clientX - rect.left) / scaleX, 0, canvasWidth);
+      const currentY = clamp((moveEvent.clientY - rect.top) / scaleY, 0, canvasHeight);
+      if (
+        Math.abs(currentX - state.startX) > 2 ||
+        Math.abs(currentY - state.startY) > 2
+      ) {
+        state.moved = true;
+      }
+      state.currentX = currentX;
+      state.currentY = currentY;
+      setMarquee({
+        left: Math.min(state.startX, currentX),
+        top: Math.min(state.startY, currentY),
+        width: Math.abs(currentX - state.startX),
+        height: Math.abs(currentY - state.startY),
+      });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      marqueeCleanupRef.current = null;
+    };
+
+    const handleUp = () => {
+      cleanup();
+      setMarquee(null);
+      if (!state.moved) return;
+      const box = {
+        x: Math.min(state.startX, state.currentX),
+        y: Math.min(state.startY, state.currentY),
+        width: Math.abs(state.currentX - state.startX),
+        height: Math.abs(state.currentY - state.startY),
+      };
+      const ids = components
+        .filter((component) => !component.props?.__hidden && intersects(box, component))
+        .map((component) => component.id);
+      onSelectMany?.(ids, state.additive);
+    };
+
+    const handleCancel = () => {
+      cleanup();
+      setMarquee(null);
+    };
+
+    marqueeCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
+  };
+
   return (
     <main
       ref={workspaceRef}
@@ -116,7 +213,7 @@ export function Canvas({
     >
       <div className="canvas-column">
         {!preview && (
-        <form className="canvas-size-bar" onSubmit={handleSubmit}>
+        <form className="canvas-size-bar" onSubmit={handleSubmit} noValidate>
           <span className="canvas-size-kicker">Canvas size</span>
           <label className="canvas-size-field">
             <span>W</span>
@@ -239,9 +336,7 @@ export function Canvas({
                 height: canvasHeight,
                 transform: `scale(${safeZoom})`,
               }}
-              onPointerDown={(event) => {
-                if (event.target === event.currentTarget) onSelect(null);
-              }}
+              onPointerDown={handleStagePointerDown}
             >
               {isEmpty && (
                 <div className="canvas-empty">
@@ -253,34 +348,51 @@ export function Canvas({
                 </div>
               )}
               {preview
-                ? components.map((component) => (
-                    <div
-                      key={component.id}
-                      className="canvas-preview-item"
-                      aria-hidden="true"
-                      style={{
-                        left: component.x,
-                        top: component.y,
-                        width: component.width,
-                        height: component.height,
-                      }}
-                    >
-                      <WidgetRenderer type={component.type} props={component.props} />
-                    </div>
-                  ))
-                : components.map((component) => (
-                    <CanvasItem
-                      key={component.id}
-                      component={component}
-                      selected={component.id === selectedId}
-                      onSelect={onSelect}
-                      onResize={onResize}
-                      canvasWidth={canvasWidth}
-                      canvasHeight={canvasHeight}
-                      gridSize={snapToGrid ? SNAP_GRID : 1}
-                      zoom={safeZoom}
-                    />
-                  ))}
+                ? components
+                    .filter((component) => !component.props?.__hidden)
+                    .map((component) => (
+                      <div
+                        key={component.id}
+                        className="canvas-preview-item"
+                        aria-hidden="true"
+                        style={{
+                          left: component.x,
+                          top: component.y,
+                          width: component.width,
+                          height: component.height,
+                        }}
+                      >
+                        <WidgetRenderer type={component.type} props={component.props} />
+                      </div>
+                    ))
+                : components
+                    .filter((component) => !component.props?.__hidden)
+                    .map((component) => (
+                      <CanvasItem
+                        key={component.id}
+                        component={component}
+                        selected={activeSelection.includes(component.id)}
+                        primary={component.id === primaryId}
+                        locked={Boolean(component.props?.__locked)}
+                        onSelect={onSelect}
+                        onResize={onResize}
+                        canvasWidth={canvasWidth}
+                        canvasHeight={canvasHeight}
+                        gridSize={snapToGrid ? SNAP_GRID : 1}
+                        zoom={safeZoom}
+                      />
+                    ))}
+              {marquee && (
+                <div
+                  className="canvas-marquee"
+                  style={{
+                    left: marquee.left,
+                    top: marquee.top,
+                    width: marquee.width,
+                    height: marquee.height,
+                  }}
+                />
+              )}
             </div>
           </div>
         </div>

@@ -11,6 +11,8 @@ import { WidgetRenderer } from './WidgetRenderer';
 export function CanvasItem({
   component,
   selected,
+  primary = false,
+  locked = false,
   onSelect,
   onResize,
   canvasWidth = DEFAULT_CANVAS_WIDTH,
@@ -21,6 +23,7 @@ export function CanvasItem({
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: component.id,
     data: { source: 'canvas' },
+    disabled: locked,
   });
   const [draft, setDraft] = useState(null);
   const cleanupRef = useRef(null);
@@ -35,6 +38,7 @@ export function CanvasItem({
   const height = draft ? draft.height : component.height;
 
   const handleResizeStart = (event) => {
+    if (locked) return;
     event.stopPropagation();
     event.preventDefault();
     onSelect(component.id);
@@ -109,32 +113,34 @@ export function CanvasItem({
   return (
     <div
       ref={setNodeRef}
-      className={`canvas-item${selected ? ' is-selected' : ''}${isDragging ? ' is-dragging' : ''}`}
+      className={`canvas-item${selected ? ' is-selected' : ''}${primary ? ' is-primary' : ''}${isDragging ? ' is-dragging' : ''}${locked ? ' is-locked' : ''}`}
       style={style}
+      data-component-type={component.type}
       {...otherListeners}
       {...attributes}
       onPointerDown={(event) => {
-        dragPointerDown?.(event);
-        onSelect(component.id);
+        if (!locked) dragPointerDown?.(event);
+        onSelect(component.id, event);
       }}
     >
       <div className="canvas-item-surface" aria-hidden="true">
         <WidgetRenderer type={component.type} props={component.props} />
       </div>
-      {selected && (
-        <>
-          <span
-            className="canvas-item-tag"
-            style={component.y < 24 ? { top: '100%', marginTop: 4 } : undefined}
-          >
-            {component.type}
-          </span>
-          <span
-            className="resize-handle"
-            title="Drag to resize"
-            onPointerDown={handleResizeStart}
-          />
-        </>
+      {primary && (
+        <span
+          className="canvas-item-tag"
+          style={component.y < 24 ? { top: '100%', marginTop: 4 } : undefined}
+        >
+          {component.type}
+          {locked ? ' · locked' : ''}
+        </span>
+      )}
+      {primary && !locked && (
+        <span
+          className="resize-handle"
+          title="Drag to resize"
+          onPointerDown={handleResizeStart}
+        />
       )}
     </div>
   );

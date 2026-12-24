@@ -1,36 +1,48 @@
+import { vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
-
-jest.setTimeout(15000);
 import {
   applySessionOperations,
   approveSessionReview,
+  createProjectShare,
   generateCode,
+  getActiveSession,
   getSession,
   getTemplate,
   getTemplates,
+  listProjects,
   rejectSessionReview,
+  saveProject,
   sessionSocketUrl,
 } from './lib/api';
 
-jest.mock('./lib/api', () => ({
+vi.mock('./lib/api', () => ({
   baseURL: 'http://localhost:8000',
-  describeApiError: jest.fn((err) => err?.message || 'Unknown error'),
-  generateCode: jest.fn(),
-  downloadProjectArchive: jest.fn(),
-  getTemplates: jest.fn(),
-  getTemplate: jest.fn(),
-  generateSessionCode: jest.fn(),
-  getWidgetCatalog: jest.fn(),
-  listSessions: jest.fn(),
-  createSession: jest.fn(),
-  getSession: jest.fn(),
-  deleteSession: jest.fn(),
-  applySessionOperations: jest.fn(),
-  requestSessionReview: jest.fn(),
-  approveSessionReview: jest.fn(),
-  rejectSessionReview: jest.fn(),
-  sessionSocketUrl: jest.fn(),
+  describeApiError: vi.fn((err) => err?.message || 'Unknown error'),
+  generateCode: vi.fn(),
+  downloadProjectArchive: vi.fn(),
+  getTemplates: vi.fn(),
+  getTemplate: vi.fn(),
+  generateSessionCode: vi.fn(),
+  getWidgetCatalog: vi.fn(),
+  listSessions: vi.fn(),
+  getActiveSession: vi.fn(),
+  createSession: vi.fn(),
+  getSession: vi.fn(),
+  deleteSession: vi.fn(),
+  applySessionOperations: vi.fn(),
+  requestSessionReview: vi.fn(),
+  approveSessionReview: vi.fn(),
+  rejectSessionReview: vi.fn(),
+  sessionSocketUrl: vi.fn(),
+  listProjects: vi.fn(),
+  saveProject: vi.fn(),
+  deleteProject: vi.fn(),
+  listProjectVersions: vi.fn(),
+  getProjectVersion: vi.fn(),
+  restoreProjectVersion: vi.fn(),
+  createProjectShare: vi.fn(),
+  getSharedProject: vi.fn(),
 }));
 
 class MockWebSocket {
@@ -105,16 +117,24 @@ const baseSession = {
 const originalWebSocket = global.WebSocket;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   MockWebSocket.instances = [];
   global.WebSocket = MockWebSocket;
   sessionSocketUrl.mockReturnValue('ws://localhost:8000/ws/sessions/abc123');
+  getActiveSession.mockResolvedValue(null);
   getSession.mockResolvedValue(baseSession);
   applySessionOperations.mockResolvedValue(baseSession);
   approveSessionReview.mockResolvedValue(baseSession);
   rejectSessionReview.mockResolvedValue(baseSession);
+  listProjects.mockResolvedValue([]);
+  saveProject.mockResolvedValue({ status: 'saved', id: 'saved', version: 1 });
+  createProjectShare.mockResolvedValue({
+    share_id: 'share-1',
+    share_url: 'http://localhost:3000/?project=share-1',
+  });
   window.history.pushState({}, '', '/');
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -262,7 +282,7 @@ test('requires a comment before requesting changes and sends the rejection', asy
   fireEvent.click(rejectButton);
   expect(rejectSessionReview).not.toHaveBeenCalled();
   expect(
-    screen.getByText(/add a comment describing the changes you want/i)
+    await screen.findByText(/add a comment describing the changes you want/i)
   ).toBeInTheDocument();
 
   const rejected = {
@@ -320,6 +340,50 @@ test('sends local edits as session operations and reconciles the response', asyn
   await waitFor(() => expect(screen.getByText('2 widgets')).toBeInTheDocument());
 });
 
+test('auto-attaches to an active live session when opened in standalone mode', async () => {
+  const fresh = new Date().toISOString();
+  getActiveSession.mockResolvedValue({
+    session_id: 'abc123',
+    name: 'Checkout flow',
+    live_url: 'http://localhost:3000/?session=abc123',
+    opened_at: fresh,
+    updated_at: fresh,
+    revision: 3,
+    status: 'pending_review',
+    viewers: 0,
+  });
+  render(<App />);
+
+  await waitFor(() => expect(getSession).toHaveBeenCalledWith('abc123'));
+  expect(await screen.findByText('Checkout flow')).toBeInTheDocument();
+  expect(screen.getByText('Pay now')).toBeInTheDocument();
+  expect(window.location.search).toBe('?session=abc123');
+  await waitFor(() =>
+    expect(MockWebSocket.instances[0].url).toBe('ws://localhost:8000/ws/sessions/abc123')
+  );
+});
+
+test('ignores stale active sessions when opened in standalone mode', async () => {
+  const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  getActiveSession.mockResolvedValue({
+    session_id: 'old-session',
+    name: 'Old design',
+    live_url: 'http://localhost:3000/?session=old-session',
+    opened_at: old,
+    updated_at: old,
+    revision: 2,
+    status: 'draft',
+    viewers: 0,
+  });
+  render(<App />);
+
+  await waitFor(() => expect(getActiveSession).toHaveBeenCalled());
+  await act(async () => {});
+  expect(window.location.search).toBe('');
+  expect(screen.queryByRole('status', { name: /live session status/i })).not.toBeInTheDocument();
+  expect(getSession).not.toHaveBeenCalled();
+});
+
 test('applies incoming agent edits over the WebSocket', async () => {
   window.history.pushState({}, '', '/?session=abc123');
   render(<App />);
@@ -361,6 +425,82 @@ test('applies incoming agent edits over the WebSocket', async () => {
   expect(screen.queryByRole('region', { name: /design review/i })).not.toBeInTheDocument();
 });
 
+
+test('reconciles an agent snapshot that arrives during a pending local edit', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  let resolveOperation;
+  applySessionOperations.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveOperation = resolve;
+      })
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  await waitFor(() => expect(applySessionOperations).toHaveBeenCalled());
+
+  const agentSession = {
+    ...baseSession,
+    revision: 5,
+    status: 'draft',
+    review_message: '',
+    review_requested_at: null,
+    components: [
+      ...baseSession.components,
+      {
+        id: 'agent-label',
+        type: 'Label',
+        x: 40,
+        y: 140,
+        width: 200,
+        height: 32,
+        props: { text: 'Agent edit landed', color: '#e0e0e0', fontSize: 16 },
+      },
+    ],
+  };
+
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({
+      type: 'session',
+      event: 'operation',
+      actor: 'agent',
+      session: agentSession,
+    });
+  });
+
+  expect(screen.queryByText('Agent edit landed')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveOperation({
+      ...baseSession,
+      revision: 4,
+      status: 'draft',
+      review_message: '',
+      review_requested_at: null,
+      components: [
+        ...baseSession.components,
+        {
+          id: 'local-button',
+          type: 'Button',
+          x: 100,
+          y: 100,
+          width: 120,
+          height: 44,
+          props: { label: 'Local button' },
+        },
+      ],
+    });
+    await Promise.resolve();
+  });
+
+  await waitFor(() => expect(screen.getByText('Agent edit landed')).toBeInTheDocument());
+  expect(screen.getByText('rev 5')).toBeInTheDocument();
+  expect(screen.queryByText('Local button')).not.toBeInTheDocument();
+});
 
 test('sends custom canvas dimensions to standalone generation', async () => {
   generateCode.mockResolvedValue({ files: { 'main.py': 'print("ok")' } });
@@ -458,6 +598,58 @@ test('saves and reloads a design from localStorage via the projects modal', asyn
   expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
 });
 
+test('multi-selects layers, groups and ungroups widgets, and aligns selection', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Label' }));
+
+  fireEvent.click(screen.getByRole('tab', { name: /layers/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select Button layer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select Label layer' }), {
+    shiftKey: true,
+  });
+
+  expect(screen.getByRole('heading', { name: 'Multi-selection' })).toBeInTheDocument();
+  expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /align left/i }));
+  fireEvent.click(screen.getByRole('button', { name: /^group selection$/i }));
+  expect(screen.getByText('2 layers')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^ungroup$/i })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('button', { name: /^ungroup$/i }));
+  expect(screen.queryByText('2 layers')).not.toBeInTheDocument();
+});
+
+test('saves projects to the server and creates share links', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  fireEvent.click(screen.getByRole('button', { name: /^projects$/i }));
+  fireEvent.change(screen.getByLabelText('Project name'), {
+    target: { value: 'Server project' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /save project/i }));
+
+  await waitFor(() =>
+    expect(saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Server project',
+        target: 'kivy',
+        canvas_width: 390,
+        canvas_height: 844,
+      })
+    )
+  );
+  expect(saveProject.mock.calls[0][0].components).toHaveLength(1);
+
+  fireEvent.click(await screen.findByRole('button', { name: /share server project/i }));
+  await waitFor(() => expect(createProjectShare).toHaveBeenCalled());
+  expect(await screen.findByRole('link', { name: /open share link/i })).toHaveAttribute(
+    'href',
+    'http://localhost:3000/?project=share-1'
+  );
+});
+
 test('toggles preview mode and grid snapping', () => {
   render(<App />);
   const snapToggle = screen.getByLabelText('Snap to grid');
@@ -506,4 +698,20 @@ test('zooms the canvas and exposes layers and alignment controls', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Align right' }));
   expect(screen.getByLabelText('X')).toHaveValue(250);
+});
+
+test('toggles left and right sidebars hidden and visible', () => {
+  render(<App />);
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: /properties/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide left sidebar' }));
+  expect(screen.queryByRole('button', { name: 'Add Button' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show left sidebar' }));
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide right sidebar' }));
+  expect(screen.queryByRole('tab', { name: /properties/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show right sidebar' }));
+  expect(screen.getByRole('tab', { name: /properties/i })).toBeInTheDocument();
 });

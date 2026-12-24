@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import sys
+import threading
+import webbrowser
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -14,6 +18,7 @@ from app.constants import (
     DEFAULT_CANVAS_WIDTH,
     validate_canvas_size,
 )
+from app.env import get_env
 from app.models import (
     AddOperation,
     ClearOperation,
@@ -36,21 +41,61 @@ from app.widgets import WIDGET_TYPES, build_component, get_widget_catalog
 
 MCP_INSTRUCTIONS = (
     "You are connected to a self-hosted SeeUI live design canvas. "
-    "Typical workflow:\n"
-    "1. Call open_ui_session and share the returned live_url with the user. "
-    "The user immediately sees every change in their browser and can edit the same canvas.\n"
-    "2. Build and refine the UI with add_widget / add_widgets / update_widget / "
+    "The user can watch the design being built live in their browser. Typical workflow:\n"
+    "1. ALWAYS call open_ui_session first, including for follow-up requests. If a live "
+    "session already exists it is reused by default, returning the same session_id and "
+    "live_url, so the user keeps watching the same tab. Share live_url in your reply as a "
+    "fallback; the browser tab is also opened/attached automatically when possible. Pass "
+    "new_session=True ONLY when the user asks for a brand-new, unrelated design. Keep using "
+    "the returned session_id for every later tool call.\n"
+    "2. Optionally call wait_for_viewer(session_id) to wait until the user's browser is "
+    "connected before making edits.\n"
+    "3. Build and refine the UI with add_widget / add_widgets / update_widget / "
     "delete_widget / set_target / set_canvas. Use list_widgets to inspect valid widget types, "
     "defaults, and property names. The canvas defaults to 390x844 but can be any size "
     "from 100 to 10000 px using set_canvas(session_id, width, height); geometry uses a "
     "top-left origin and is clamped to the current canvas.\n"
     "   Optionally call list_templates and apply_template to start from a preset screen.\n"
-    "3. When ready, call request_review(message) and then wait_for_review. "
+    "4. When ready, call request_review(message) and then wait_for_review. "
     "The user can keep editing live before approving or requesting changes with a comment.\n"
-    "4. If the review is rejected, apply the feedback and request review again. "
-    "If approved, call get_approved_code and write the returned files into the user's codebase. "
-    "Never treat code as final before the session status is approved at the current revision."
+    "5. If the review is rejected, apply the feedback in the SAME session and request review "
+    "again. If approved, call get_approved_code and write the returned files into the user's "
+    "codebase. Never treat code as final before the session status is approved at the current "
+    "revision."
 )
+
+
+def _auto_open_enabled() -> bool:
+    raw = (get_env("AUTO_OPEN", "1") or "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _can_open_browser() -> bool:
+    if not _auto_open_enabled():
+        return False
+    if sys.platform.startswith("linux"):
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return True
+
+
+def _launch_browser(url: str) -> None:
+    try:
+        webbrowser.open(url, new=2)
+    except Exception:  # pragma: no cover - defensive against desktop launch errors
+        pass
+
+
+def _open_browser(url: str) -> bool:
+    """Open a live session URL in the user's default browser when available."""
+    if not _can_open_browser():
+        return False
+    try:
+        threading.Thread(
+            target=_launch_browser, args=(url,), daemon=True
+        ).start()
+    except Exception:  # pragma: no cover - defensive against thread errors
+        return False
+    return True
 
 
 def _tool_errors(fn: Callable) -> Callable:
@@ -78,7 +123,33 @@ def _tool_errors_async(fn: Callable) -> Callable:
 def _session_result(view: Any, **extra: Any) -> dict[str, Any]:
     payload = view.model_dump(mode="json")
     payload.update(extra)
+    payload["viewers"] = manager.viewer_count(view.id)
     return payload
+
+
+def _opened_session_result(
+    view: Any,
+    *,
+    existing: bool,
+    reused: bool,
+    guidance: str,
+) -> dict[str, Any]:
+    viewers = manager.viewer_count(view.id)
+    browser_opened = False
+    if viewers == 0:
+        try:
+            browser_opened = _open_browser(view.live_url)
+        except Exception:  # pragma: no cover - defensive
+            browser_opened = False
+    manager.mark_active_session(view.id)
+    return _session_result(
+        view,
+        opened=True,
+        existing=existing,
+        reused=reused,
+        browser_opened=browser_opened,
+        guidance=guidance,
+    )
 
 
 def _find_component(view: Any, component_id: str) -> Component | None:
@@ -125,7 +196,7 @@ def _build_components(view: Any, specs: list[dict[str, Any]]) -> list[Component]
 
 def build_mcp_server() -> MCPServer:
     mcp = MCPServer(
-        name="ui-maker",
+        name="seeui",
         title="SeeUI Live Design",
         version="0.5.0",
         instructions=MCP_INSTRUCTIONS,
@@ -189,28 +260,62 @@ def build_mcp_server() -> MCPServer:
         canvas_width: float | None = None,
         canvas_height: float | None = None,
         widgets: list[dict[str, Any]] | None = None,
+        new_session: bool = False,
     ) -> dict[str, Any]:
-        """Create a live UI design session (or reopen an existing one by session_id).
+        """Open or reuse the live UI design session (call this first, even on follow-ups).
 
-        Returns a live_url link to show the user, the session id, current revision,
-        target, canvas size, components, and status. The user can watch and co-edit
-        live in the browser. `canvas_width` and `canvas_height` default to 390x844 and
-        accept any size from 100 to 10000 px. Optional initial `widgets` are objects like
+        If `session_id` is provided, that exact session is reopened. Otherwise, unless
+        `new_session=True`, the current active session is reused so follow-up edits stay
+        in the same browser tab and live_url. Pass `new_session=True` only for a brand-new
+        design. The user's browser is opened/attached automatically when possible; also
+        share the returned live_url as a fallback.
+
+        Returns the session id, live_url, revision, target, canvas size, components,
+        status, viewers, and whether the browser was opened. `canvas_width` and
+        `canvas_height` default to 390x844 and accept any size from 100 to 10000 px.
+        Optional initial `widgets` (only when creating a new session) are objects like
         {"type": "Button", "x": 24, "y": 40, "width": 140, "height": 48,
          "props": {"label": "Save"}}.
-        If session_id is provided, returns that existing session.
         """
         if session_id:
             view = manager.get_session(session_id)
-            return _session_result(
+            return _opened_session_result(
                 view,
-                opened=True,
                 existing=True,
+                reused=True,
                 guidance=(
-                    "Share live_url with the user. Edit with add_widget/update_widget, "
-                    "then request_review and wait_for_review."
+                    "Reopened the existing live session. Keep using this same session_id "
+                    "for every edit. Share live_url if the user does not see the canvas."
                 ),
             )
+        if not new_session:
+            validate_target(target)
+            try:
+                validate_canvas_size(
+                    DEFAULT_CANVAS_WIDTH if canvas_width is None else canvas_width,
+                    DEFAULT_CANVAS_HEIGHT if canvas_height is None else canvas_height,
+                )
+            except ValueError as exc:
+                raise SessionError(str(exc), 422) from exc
+            active_id = manager.resolve_active_session_id()
+            if active_id is not None:
+                if widgets:
+                    raise SessionError(
+                        "An active live session already exists. Use add_widgets with its "
+                        "session_id, or pass new_session=True to start a separate design.",
+                        409,
+                    )
+                view = manager.get_session(active_id)
+                return _opened_session_result(
+                    view,
+                    existing=True,
+                    reused=True,
+                    guidance=(
+                        "Reusing the active live session so the user keeps watching the same "
+                        "tab. Use this session_id for every follow-up edit. Only pass "
+                        "new_session=True for a brand-new design."
+                    ),
+                )
         validate_target(target)
         view = manager.create_session(
             name=name,
@@ -233,15 +338,50 @@ def build_mcp_server() -> MCPServer:
             except Exception:
                 manager.delete_session(view.id)
                 raise
-        return _session_result(
+        return _opened_session_result(
             view,
-            opened=True,
             existing=False,
+            reused=False,
             guidance=(
-                "Share live_url with the user so they can watch and edit live. "
-                "Build the UI, then call request_review and wait_for_review."
+                "New live session created and the user's browser was opened/attached when "
+                "possible. Share live_url as fallback, then build the UI in this session. "
+                "Use this same session_id for all follow-up changes; pass new_session=True "
+                "only for a brand-new design."
             ),
         )
+
+    @mcp.tool()
+    @_tool_errors_async
+    async def wait_for_viewer(
+        session_id: str,
+        timeout_seconds: float = 30.0,
+    ) -> dict[str, Any]:
+        """Wait until the user's browser is connected to the live session.
+
+        Use after open_ui_session and before building so the user can watch edits live.
+        Polls until at least one viewer connects or timeout_seconds (0-120, default 30)
+        elapses. Returns viewers, ready (true when connected), timed_out, and live_url.
+        """
+        bounded_timeout = min(max(float(timeout_seconds), 0.0), 120.0)
+        viewers = await manager.wait_for_viewer(
+            session_id, timeout_seconds=bounded_timeout
+        )
+        view = manager.get_session(session_id)
+        ready = viewers > 0
+        return {
+            "session_id": view.id,
+            "viewers": viewers,
+            "ready": ready,
+            "timed_out": not ready,
+            "live_url": view.live_url,
+            "revision": view.revision,
+            "guidance": (
+                "Viewer connected. Build or update widgets in this same session."
+                if ready
+                else "No browser viewer yet. Share live_url with the user and continue; "
+                "edits still appear as soon as they open it."
+            ),
+        }
 
     @mcp.tool()
     @_tool_errors
@@ -306,6 +446,7 @@ def build_mcp_server() -> MCPServer:
             "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()
@@ -336,6 +477,7 @@ def build_mcp_server() -> MCPServer:
             "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()
@@ -371,6 +513,7 @@ def build_mcp_server() -> MCPServer:
             "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()
@@ -387,6 +530,7 @@ def build_mcp_server() -> MCPServer:
             "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()
@@ -400,6 +544,7 @@ def build_mcp_server() -> MCPServer:
             "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()
@@ -416,6 +561,7 @@ def build_mcp_server() -> MCPServer:
             "target": updated.target,
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()
@@ -453,6 +599,7 @@ def build_mcp_server() -> MCPServer:
             "component_count": len(updated.components),
             "status": updated.status,
             "live_url": updated.live_url,
+            "viewers": manager.viewer_count(updated.id),
         }
 
     @mcp.tool()

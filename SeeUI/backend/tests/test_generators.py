@@ -106,7 +106,7 @@ ALL_WIDGETS = [
     (
         "Image",
         {
-            "src": "https://picsum.photos/seed/uimaker/400/300",
+            "src": "https://picsum.photos/seed/seeui/400/300",
             "fit": "cover",
             "borderRadius": 12,
         },
@@ -371,6 +371,39 @@ def test_react_generator():
     assert '{"Click me"}' in code
     assert "borderRadius: 12" in code
     assert "left: 24" in code
+
+
+def test_react_generator_emits_accessible_semantics():
+    files = generate_react(ALL_COMPONENTS)
+    code = files["App.jsx"]
+    for snippet in (
+        "<main",
+        'type="button"',
+        'role="switch"',
+        'role="checkbox"',
+        'role="slider"',
+        'role="progressbar"',
+        'role="radio"',
+        'role="search"',
+        'role="separator"',
+        'role="alert"',
+        "<header",
+        "<a",
+        'aria-label={"Email"}',
+        'aria-label={"Search docs"}',
+        'aria-label={"Remember me"}',
+        'aria-label={"Remember"}',
+        'alt={"Image"}',
+        'loading="lazy"',
+        'aria-valuenow={60}',
+        'aria-valuemin={0}',
+        'aria-valuemax={100}',
+    ):
+        assert snippet in code
+    assert "/* Label */}\n      <p" in code
+    forbidden_whitespace = [line for line in code.splitlines() if line != line.rstrip()]
+    assert forbidden_whitespace == []
+    assert code.endswith("\n")
 
 
 def test_react_generator_supports_all_widgets():

@@ -17,6 +17,7 @@ from app.generators.utils import (
     flutter_icon_name,
     format_decimal,
     format_number,
+    format_source,
     normalize_choice,
     normalize_options,
     number,
@@ -867,6 +868,6 @@ def generate_flutter(
         header = _HEADER.replace("__CANVAS_WIDTH__", format_number(width)).replace(
             "__CANVAS_HEIGHT__", format_number(height)
         )
-        return {"main.dart": header + body + _FOOTER}
+        return {"main.dart": format_source(header + body + _FOOTER)}
     finally:
         _canvas.reset(token)

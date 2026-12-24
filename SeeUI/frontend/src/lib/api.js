@@ -1,6 +1,12 @@
 import axios from 'axios';
+import { TARGETS } from './constants';
 
-const baseURL = (process.env.REACT_APP_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const configuredBaseURL =
+  import.meta.env.VITE_API_URL ??
+  import.meta.env.REACT_APP_API_URL ??
+  (import.meta.env.PROD ? '' : 'http://localhost:8000');
+
+const baseURL = String(configuredBaseURL).replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL,
@@ -50,7 +56,7 @@ export async function downloadProjectArchive({
   const match = /filename="?([^";]+)"?/i.exec(disposition);
   return {
     blob: response.data,
-    filename: match?.[1] || `ui-maker-${target}.zip`,
+    filename: match?.[1] || `seeui-${target}.zip`,
   };
 }
 
@@ -72,6 +78,11 @@ export async function getWidgetCatalog() {
 export async function listSessions() {
   const { data } = await api.get('/api/sessions');
   return data;
+}
+
+export async function getActiveSession() {
+  const { data } = await api.get('/api/sessions/active');
+  return data?.active ?? null;
 }
 
 export async function createSession(payload) {
@@ -130,8 +141,73 @@ export async function rejectSessionReview(sessionId, comment = '') {
 }
 
 export function sessionSocketUrl(sessionId) {
-  const wsBase = baseURL.replace(/^http/i, 'ws');
+  const origin =
+    baseURL ||
+    (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000');
+  const wsBase = origin.replace(/^http/i, 'ws');
   return `${wsBase}/ws/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+// ---------- Persistent projects ----------
+
+export async function listProjects() {
+  const { data } = await api.get('/api/projects');
+  return Array.isArray(data) ? data : [];
+}
+
+export async function saveProject(project) {
+  const { data } = await api.post('/api/projects', project);
+  return data;
+}
+
+export async function deleteProject(projectId) {
+  const { data } = await api.delete(`/api/projects/${encodeURIComponent(projectId)}`);
+  return data;
+}
+
+export async function listProjectVersions(projectId) {
+  const { data } = await api.get(`/api/projects/${encodeURIComponent(projectId)}/versions`);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function getProjectVersion(projectId, version) {
+  const { data } = await api.get(
+    `/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(version)}`
+  );
+  return data;
+}
+
+export async function restoreProjectVersion(projectId, version) {
+  const { data } = await api.post(
+    `/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(version)}/restore`
+  );
+  return data;
+}
+
+export async function createProjectShare(projectId) {
+  const { data } = await api.post(
+    `/api/projects/${encodeURIComponent(projectId)}/share`
+  );
+  return data;
+}
+
+export async function getSharedProject(shareId) {
+  const { data } = await api.get(`/api/projects/shares/${encodeURIComponent(shareId)}`);
+  return data;
+}
+
+export function projectPayload(design) {
+  const target = TARGETS.some((item) => item.id === design.target)
+    ? design.target
+    : 'kivy';
+  return {
+    id: design.id,
+    name: String(design.name || 'Untitled design').trim() || 'Untitled design',
+    target,
+    canvas_width: design.canvasWidth,
+    canvas_height: design.canvasHeight,
+    components: design.components || [],
+  };
 }
 
 export { baseURL };

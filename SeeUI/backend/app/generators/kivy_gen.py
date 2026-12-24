@@ -13,6 +13,7 @@ from app.generators.utils import (
     boolean,
     bounded,
     format_number,
+    format_source,
     kivy_icon_name,
     normalize_choice,
     normalize_hex,
@@ -852,6 +853,6 @@ def generate_kivy(
         header = _HEADER.replace("__CANVAS_WIDTH__", format_number(width)).replace(
             "__CANVAS_HEIGHT__", format_number(height)
         )
-        return {"main.py": header + body + _FOOTER}
+        return {"main.py": format_source(header + body + _FOOTER)}
     finally:
         _canvas.reset(token)
