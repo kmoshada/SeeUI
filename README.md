@@ -39,9 +39,11 @@ for **Kivy (Python)**, **React (JSX)**, **Flutter (Dart)**, or **Flet (Python)**
   - **Flet** → `main.py` (Python + Flet 1.x)
 - **MCP live design sessions** — self-hosted MCP server (Streamable HTTP at
   `/mcp`) so AI agents can create and edit the design live in the same browser
-  canvas you use. You can co-edit, then **Approve** (freezing the current
-  revision and generating code for the target) or **Request changes** with a
-  comment; the agent only receives code after approval.
+  canvas you use. The agent opens/attaches the browser tab automatically and
+  reuses the same active session for follow-up changes. You can co-edit, then
+  **Approve** (freezing the current revision and generating code for the target)
+  or **Request changes** with a comment; the agent only receives code after
+  approval. See [`SKILL.md`](SKILL.md) for the AI agent playbook.
 - **Starter templates** — open ready-made screens (Login, Analytics dashboard,
   Profile & settings) from the Templates modal and edit them for any target.
 - **Persistent projects & portable JSON** — save and load designs in browser
@@ -364,13 +366,20 @@ Live workflow:
 
 1. The agent calls `open_ui_session` (optionally with `name`, `target`,
    `canvas_width`, `canvas_height`, and initial `widgets`) and gets back a
-   `live_url` such as `http://localhost:3000/?session=<id>`. The canvas
+   `live_url` such as `http://localhost:3000/?session=<id>`. If a live session
+   is already active, `open_ui_session()` reuses it and returns the same
+   `session_id`/`live_url`; pass `new_session: true` only for a brand-new
+   design. The backend opens the link in the local browser when a display is
+   available (`SEEUI_AUTO_OPEN=0` disables this), and an already-open SeeUI tab
+   auto-attaches to the active session; the agent can also call
+   `wait_for_viewer` to wait until the browser is connected. The canvas
    defaults to 390 × 844 and can be resized later from the browser or with
    `set_canvas`.
-2. Open that link. Every agent edit streams into the browser canvas in real
-   time, and your own edits (drag, resize, properties, add/delete, target
-   changes) stream back to the same session. Undo/redo is local-only when a
-   live session is selected because the server is authoritative.
+2. Every agent edit streams into the browser canvas in real time, and your own
+   edits (drag, resize, properties, add/delete, target changes) stream back to
+   the same session. Undo/redo is local-only when a live session is selected
+   because the server is authoritative. Follow-up requests reuse the same
+   session and tab by default; include `live_url` in chat as a fallback link.
 3. When ready, the agent calls `request_review`. A review banner appears in
    the browser. You can keep editing before deciding.
 4. Click **Approve** (optionally with a comment) or **Request changes** with a
@@ -390,7 +399,8 @@ MCP tools:
 | `list_widgets` | Widget catalog: types, defaults, editable fields, targets, icons, canvas defaults/limits/presets |
 | `list_templates` | Starter template summaries (`login`, `dashboard`, `profile`) |
 | `apply_template` | Replace a session canvas with a template and resize it |
-| `open_ui_session` | Create a session (or reopen by `session_id`); returns `live_url` |
+| `open_ui_session` | Reuse the active session or create a new one (`new_session: true`); returns `live_url` and opens/attaches the browser when possible |
+| `wait_for_viewer` | Wait until the user's browser is connected to the session |
 | `list_sessions` / `get_session` | Discover sessions and inspect full live state |
 | `add_widget` / `add_widgets` | Add widgets with defaults merged and geometry clamped |
 | `update_widget` | Move/resize and merge props (or `replace_props`) |
@@ -408,16 +418,57 @@ A full example prompt for an agent:
 > with me, wait for me to review and approve it, then write the approved file
 > into my project.
 
+For follow-up requests the agent should call `open_ui_session()` again (no
+arguments) so the same live session and browser tab stay in use. A complete
+agent playbook lives in [`SKILL.md`](SKILL.md).
+
+#### Install the agent skill
+
+The skill teaches an MCP-connected agent the SeeUI workflow: reuse the active
+session, wait for the browser viewer, build incrementally, and only write code
+after approval. This repo already installs it project-locally for OpenCode and
+Antigravity via symlinks to the root [`SKILL.md`](SKILL.md):
+
+```text
+.opencode/skills/seeui-live-design/SKILL.md -> ../../../SKILL.md
+.agents/skills/seeui-live-design/SKILL.md   -> ../../../SKILL.md
+```
+
+To make the skill available from every project, install it globally. Run these
+from the repository root (use `cp` instead of `ln -sfn` if symlinks are not
+supported):
+
+```bash
+# OpenCode
+mkdir -p ~/.config/opencode/skills/seeui-live-design
+ln -sfn "$(pwd)/SKILL.md" ~/.config/opencode/skills/seeui-live-design/SKILL.md
+
+# Antigravity
+mkdir -p ~/.gemini/config/skills/seeui-live-design
+ln -sfn "$(pwd)/SKILL.md" ~/.gemini/config/skills/seeui-live-design/SKILL.md
+
+# Claude Code
+mkdir -p ~/.claude/skills/seeui-live-design
+ln -sfn "$(pwd)/SKILL.md" ~/.claude/skills/seeui-live-design/SKILL.md
+```
+
+Restart or reload your agent, then invoke it by skill ID (`@seeui-live-design`
+in OpenCode, or ask it to use the `seeui-live-design` skill). The skill only
+provides workflow instructions; the SeeUI MCP server must also be connected as
+shown above.
+
 Frontend live mode is URL-driven: `http://localhost:3000/?session=<id>` shows a
 live bar with connection state, viewers, agent activity, session status,
-revision, and **Copy link**, plus the review banner. Without `?session=...` the
-editor remains the standalone builder.
+revision, and **Copy link**, plus the review banner. A standalone editor tab
+auto-attaches to the active MCP session; without `?session=...` and no active
+session it remains the standalone builder.
 
 #### Self-host configuration
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SEEUI_PUBLIC_URL` | `http://localhost:3000` | Frontend base URL used to build live and share links |
+| `SEEUI_AUTO_OPEN` | `1` | Open the live URL in the local browser when a display is available (set `0` to disable) |
 | `SEEUI_MCP_TOKEN` | empty (no auth) | Optional bearer token required on `/mcp` |
 | `SEEUI_DATA_DIR` | `SeeUI/backend/.data` (Docker: `/data`) | Session JSON + SQLite project storage directory; set `off` to disable persistence |
 | `SEEUI_MCP_ALLOWED_HOSTS` | empty (DNS rebinding check off) | Comma-separated `Host` headers allowed on `/mcp`, e.g. `localhost:8000,ui.example.com` |
@@ -438,10 +489,10 @@ Notes:
   and reloaded on backend restart; projects, version snapshots, and share links
   are stored in `SEEUI_DATA_DIR/projects.sqlite3`.
 - Frontend/backend REST contract: `POST /api/sessions/{id}/operations` accepts
-  a batch of operations (`add`, `update`, `delete`, `duplicate`, `reorder`,
-  `replace_all`, `clear`, `set_target`, `set_name`, `set_canvas`) and broadcasts full session
+  a batch of operations (`add`, `update`, `delete`, `duplicate`, `reorder`, `replace_all`, `clear`, `set_target`, `set_name`, `set_canvas`) and broadcasts full session
   snapshots with monotonically increasing `revision`; `GET /api/widgets` serves
-  the shared catalog; `GET /api/sessions/{id}/review/wait?timeout=30` polls a
+  the shared catalog; `GET /api/sessions/active` returns the live session an
+  open editor tab should auto-attach to; `GET /api/sessions/{id}/review/wait?timeout=30` polls a
   review decision; `WS /ws/sessions/{id}` streams snapshots, operations,
   presence, and review events.
 

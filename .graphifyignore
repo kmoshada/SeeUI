@@ -1,0 +1,33 @@
+# Version control & generated graph output
+.git/
+graphify-out/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+uv.lock
+
+# Node / Frontend build & deps
+node_modules/
+build/
+dist/
+package-lock.json
+npm-debug.log*
+test-results/
+playwright-report/
+
+# Runtime data & local secrets
+SeeUI/backend/.data/
+SeeUI/backend/static/
+.env
+.env.*
+
+# OS / editors / agent metadata
+.DS_Store
+.idea/
+.vscode/
+.agents/
+.opencode/

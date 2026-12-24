@@ -8,6 +8,7 @@ __pycache__/
 # Node
 node_modules/
 build/
+dist/
 npm-debug.log*
 
 test-results/
@@ -15,13 +16,15 @@ playwright-report/
 
 # Environment
 .env
-.env.local
+.env.*
+!.env.example
 
 # OS / editors
 .DS_Store
 .idea/
 .vscode/
 AGENTS.MD
-# SeeUI runtime data
+# SeeUI runtime data & bundled static frontend
 SeeUI/backend/.data/
+SeeUI/backend/static/
 graphify-out/

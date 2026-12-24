@@ -1,11 +1,12 @@
 import axios from 'axios';
 import { TARGETS } from './constants';
 
-const baseURL = (
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.REACT_APP_API_URL ||
-  'http://localhost:8000'
-).replace(/\/+$/, '');
+const configuredBaseURL =
+  import.meta.env.VITE_API_URL ??
+  import.meta.env.REACT_APP_API_URL ??
+  (import.meta.env.PROD ? '' : 'http://localhost:8000');
+
+const baseURL = String(configuredBaseURL).replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL,
@@ -79,6 +80,11 @@ export async function listSessions() {
   return data;
 }
 
+export async function getActiveSession() {
+  const { data } = await api.get('/api/sessions/active');
+  return data?.active ?? null;
+}
+
 export async function createSession(payload) {
   const { data } = await api.post('/api/sessions', payload);
   return data;
@@ -135,7 +141,10 @@ export async function rejectSessionReview(sessionId, comment = '') {
 }
 
 export function sessionSocketUrl(sessionId) {
-  const wsBase = baseURL.replace(/^http/i, 'ws');
+  const origin =
+    baseURL ||
+    (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000');
+  const wsBase = origin.replace(/^http/i, 'ws');
   return `${wsBase}/ws/sessions/${encodeURIComponent(sessionId)}`;
 }
 

@@ -136,6 +136,8 @@ class SessionSummary(BaseModel):
     component_count: int
     updated_at: datetime
     live_url: str
+    viewers: int = 0
+    active: bool = False
 
 
 class SessionCreate(BaseModel):

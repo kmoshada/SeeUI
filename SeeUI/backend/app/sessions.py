@@ -96,6 +96,8 @@ class SessionManager:
         ] = {}
         self._sub_ids = itertools.count(1)
         self._lock = threading.RLock()
+        self._active_session_id: str | None = None
+        self._active_opened_at: datetime | None = None
         self._load()
 
     # ------------------------------------------------------------------ storage
@@ -143,6 +145,8 @@ class SessionManager:
         with self._lock:
             self._sessions.clear()
             self._subscribers.clear()
+            self._active_session_id = None
+            self._active_opened_at = None
             directory = self.sessions_dir
             if directory is not None and directory.exists():
                 for path in directory.glob("*.json"):
@@ -159,7 +163,7 @@ class SessionManager:
     def _view(self, state: SessionState) -> SessionView:
         return SessionView(**state.model_dump(), live_url=self._live_url(state.id))
 
-    def _summary(self, state: SessionState) -> SessionSummary:
+    def _summary(self, state: SessionState, *, active: bool = False) -> SessionSummary:
         return SessionSummary(
             id=state.id,
             name=state.name,
@@ -171,6 +175,8 @@ class SessionManager:
             component_count=len(state.components),
             updated_at=state.updated_at,
             live_url=self._live_url(state.id),
+            viewers=self.viewer_count(state.id),
+            active=active,
         )
 
     @staticmethod
@@ -299,12 +305,69 @@ class SessionManager:
             self._save(state)
             return self._view(state)
 
+    def _active_session_id_locked(self, *, fallback_latest: bool) -> str | None:
+        if not self._sessions:
+            return None
+        viewed = [
+            state
+            for state in self._sessions.values()
+            if self._subscribers.get(state.id)
+        ]
+        if viewed:
+            viewed.sort(key=lambda state: state.updated_at, reverse=True)
+            return viewed[0].id
+        if self._active_session_id in self._sessions:
+            return self._active_session_id
+        if not fallback_latest:
+            return None
+        latest = max(self._sessions.values(), key=lambda state: state.updated_at)
+        return latest.id
+
+    def resolve_active_session_id(self) -> str | None:
+        """Return the session an agent should edit by default."""
+        with self._lock:
+            return self._active_session_id_locked(fallback_latest=True)
+
+    def mark_active_session(self, session_id: str) -> None:
+        """Mark a session as the active target for future MCP calls."""
+        with self._lock:
+            self._require(session_id)
+            self._active_session_id = session_id
+            self._active_opened_at = utcnow()
+
+    def active_session_info(self) -> dict[str, Any] | None:
+        """Describe the live session the browser should attach to, if any."""
+        with self._lock:
+            session_id = self._active_session_id_locked(fallback_latest=False)
+            if session_id is None:
+                return None
+            state = self._sessions[session_id]
+            opened_at = (
+                self._active_opened_at
+                if self._active_session_id == session_id and self._active_opened_at
+                else state.updated_at
+            )
+            return {
+                "session_id": session_id,
+                "name": state.name,
+                "revision": state.revision,
+                "status": state.status,
+                "live_url": self._live_url(session_id),
+                "opened_at": opened_at.isoformat(),
+                "updated_at": state.updated_at.isoformat(),
+                "viewers": len(self._subscribers.get(session_id, {})),
+            }
+
     def list_sessions(self) -> list[SessionSummary]:
         with self._lock:
+            active_id = self._active_session_id_locked(fallback_latest=True)
             states = sorted(
                 self._sessions.values(), key=lambda state: state.updated_at, reverse=True
             )
-            return [self._summary(state) for state in states]
+            return [
+                self._summary(state, active=state.id == active_id)
+                for state in states
+            ]
 
     def get_session(self, session_id: str) -> SessionView:
         with self._lock:
@@ -320,6 +383,9 @@ class SessionManager:
                 raise SessionError("Session not found", 404)
             del self._sessions[session_id]
             self._delete_file(session_id)
+            if self._active_session_id == session_id:
+                self._active_session_id = None
+                self._active_opened_at = None
             subscribers = self._subscribers.pop(session_id, {})
         for loop, queue in subscribers.values():
             try:
@@ -680,6 +746,22 @@ class SessionManager:
             await asyncio.sleep(poll_interval)
             view = self.get_session(session_id)
         return view
+
+    async def wait_for_viewer(
+        self,
+        session_id: str,
+        *,
+        timeout_seconds: float = 30.0,
+        poll_interval: float = 0.2,
+    ) -> int:
+        """Wait until at least one browser viewer is connected; return viewer count."""
+        self.get_session(session_id)  # fail fast if missing
+        deadline = time.monotonic() + max(timeout_seconds, 0.0)
+        while True:
+            viewers = self.viewer_count(session_id)
+            if viewers > 0 or time.monotonic() >= deadline:
+                return viewers
+            await asyncio.sleep(poll_interval)
 
     def get_approved_code(self, session_id: str) -> dict[str, Any]:
         view = self.get_session(session_id)

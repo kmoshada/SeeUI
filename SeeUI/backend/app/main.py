@@ -1,9 +1,11 @@
 import hmac
+import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
 
@@ -11,6 +13,20 @@ from app.env import get_env
 from app.mcp_server import mcp
 from app.routes import catalog, export, live, projects, sessions, templates
 from app.sessions import SessionError
+
+logger = logging.getLogger(__name__)
+
+
+def _static_dir() -> Path | None:
+    configured = (get_env("STATIC_DIR", "") or "").strip()
+    candidate = (
+        Path(configured)
+        if configured
+        else Path(__file__).resolve().parent.parent / "static"
+    )
+    if candidate.is_dir() and (candidate / "index.html").is_file():
+        return candidate
+    return None
 
 
 def _mcp_transport_security() -> TransportSecuritySettings:
@@ -42,6 +58,12 @@ mcp_http_app = mcp.streamable_http_app(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    token = (get_env("MCP_TOKEN", "") or "").strip()
+    if not token:
+        logger.warning(
+            "SEEUI_MCP_TOKEN is not set. /mcp is accessible without authentication. "
+            "Set SEEUI_MCP_TOKEN before exposing this server beyond localhost."
+        )
     async with mcp.session_manager.run():
         yield
 
@@ -106,19 +128,49 @@ app.include_router(sessions.router)
 app.include_router(live.router)
 
 
-@app.get("/", tags=["health"])
-def root() -> dict[str, str]:
-    return {
-        "message": "SeeUI backend is running",
-        "docs": "/docs",
-        "mcp": "/mcp",
-    }
+class _FallbackApp:
+    """Route /mcp to the MCP Streamable HTTP app and serve static SPA files otherwise."""
+
+    def __init__(self, mcp_app, static_dir: Path | None):
+        self.mcp_app = mcp_app
+        self.static_dir = static_dir.resolve() if static_dir is not None else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and self.static_dir is not None:
+            path = scope.get("path", "")
+            method = scope.get("method", "GET")
+            is_mcp = path == "/mcp" or path.startswith("/mcp/")
+            if not is_mcp and method in ("GET", "HEAD"):
+                rel = path.lstrip("/")
+                if rel:
+                    candidate = (self.static_dir / rel).resolve()
+                    if candidate.is_relative_to(self.static_dir) and candidate.is_file():
+                        await FileResponse(candidate)(scope, receive, send)
+                        return
+                await FileResponse(self.static_dir / "index.html")(scope, receive, send)
+                return
+        await self.mcp_app(scope, receive, send)
+
+
+static_dir = _static_dir()
 
 
 @app.get("/health", tags=["health"])
+@app.get("/api/health", tags=["health"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-# Mounted last so every API/WebSocket route above wins over the MCP catch-all.
-app.mount("/", mcp_http_app)
+if static_dir is None:
+
+    @app.get("/", tags=["health"])
+    def root() -> dict[str, str]:
+        return {
+            "message": "SeeUI backend is running",
+            "docs": "/docs",
+            "mcp": "/mcp",
+        }
+
+
+# Mounted last so every API/WebSocket route above wins over the catch-all.
+app.mount("/", _FallbackApp(mcp_http_app, static_dir))

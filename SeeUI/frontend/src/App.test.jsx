@@ -6,6 +6,7 @@ import {
   approveSessionReview,
   createProjectShare,
   generateCode,
+  getActiveSession,
   getSession,
   getTemplate,
   getTemplates,
@@ -25,6 +26,7 @@ vi.mock('./lib/api', () => ({
   generateSessionCode: vi.fn(),
   getWidgetCatalog: vi.fn(),
   listSessions: vi.fn(),
+  getActiveSession: vi.fn(),
   createSession: vi.fn(),
   getSession: vi.fn(),
   deleteSession: vi.fn(),
@@ -119,6 +121,7 @@ beforeEach(() => {
   MockWebSocket.instances = [];
   global.WebSocket = MockWebSocket;
   sessionSocketUrl.mockReturnValue('ws://localhost:8000/ws/sessions/abc123');
+  getActiveSession.mockResolvedValue(null);
   getSession.mockResolvedValue(baseSession);
   applySessionOperations.mockResolvedValue(baseSession);
   approveSessionReview.mockResolvedValue(baseSession);
@@ -131,6 +134,7 @@ beforeEach(() => {
   });
   window.history.pushState({}, '', '/');
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -336,6 +340,50 @@ test('sends local edits as session operations and reconciles the response', asyn
   await waitFor(() => expect(screen.getByText('2 widgets')).toBeInTheDocument());
 });
 
+test('auto-attaches to an active live session when opened in standalone mode', async () => {
+  const fresh = new Date().toISOString();
+  getActiveSession.mockResolvedValue({
+    session_id: 'abc123',
+    name: 'Checkout flow',
+    live_url: 'http://localhost:3000/?session=abc123',
+    opened_at: fresh,
+    updated_at: fresh,
+    revision: 3,
+    status: 'pending_review',
+    viewers: 0,
+  });
+  render(<App />);
+
+  await waitFor(() => expect(getSession).toHaveBeenCalledWith('abc123'));
+  expect(await screen.findByText('Checkout flow')).toBeInTheDocument();
+  expect(screen.getByText('Pay now')).toBeInTheDocument();
+  expect(window.location.search).toBe('?session=abc123');
+  await waitFor(() =>
+    expect(MockWebSocket.instances[0].url).toBe('ws://localhost:8000/ws/sessions/abc123')
+  );
+});
+
+test('ignores stale active sessions when opened in standalone mode', async () => {
+  const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  getActiveSession.mockResolvedValue({
+    session_id: 'old-session',
+    name: 'Old design',
+    live_url: 'http://localhost:3000/?session=old-session',
+    opened_at: old,
+    updated_at: old,
+    revision: 2,
+    status: 'draft',
+    viewers: 0,
+  });
+  render(<App />);
+
+  await waitFor(() => expect(getActiveSession).toHaveBeenCalled());
+  await act(async () => {});
+  expect(window.location.search).toBe('');
+  expect(screen.queryByRole('status', { name: /live session status/i })).not.toBeInTheDocument();
+  expect(getSession).not.toHaveBeenCalled();
+});
+
 test('applies incoming agent edits over the WebSocket', async () => {
   window.history.pushState({}, '', '/?session=abc123');
   render(<App />);
@@ -377,6 +425,82 @@ test('applies incoming agent edits over the WebSocket', async () => {
   expect(screen.queryByRole('region', { name: /design review/i })).not.toBeInTheDocument();
 });
 
+
+test('reconciles an agent snapshot that arrives during a pending local edit', async () => {
+  window.history.pushState({}, '', '/?session=abc123');
+  render(<App />);
+  await waitFor(() => expect(screen.getByText('Checkout flow')).toBeInTheDocument());
+
+  let resolveOperation;
+  applySessionOperations.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveOperation = resolve;
+      })
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add Button' }));
+  await waitFor(() => expect(applySessionOperations).toHaveBeenCalled());
+
+  const agentSession = {
+    ...baseSession,
+    revision: 5,
+    status: 'draft',
+    review_message: '',
+    review_requested_at: null,
+    components: [
+      ...baseSession.components,
+      {
+        id: 'agent-label',
+        type: 'Label',
+        x: 40,
+        y: 140,
+        width: 200,
+        height: 32,
+        props: { text: 'Agent edit landed', color: '#e0e0e0', fontSize: 16 },
+      },
+    ],
+  };
+
+  act(() => {
+    MockWebSocket.instances[0].open();
+    MockWebSocket.instances[0].message({
+      type: 'session',
+      event: 'operation',
+      actor: 'agent',
+      session: agentSession,
+    });
+  });
+
+  expect(screen.queryByText('Agent edit landed')).not.toBeInTheDocument();
+
+  await act(async () => {
+    resolveOperation({
+      ...baseSession,
+      revision: 4,
+      status: 'draft',
+      review_message: '',
+      review_requested_at: null,
+      components: [
+        ...baseSession.components,
+        {
+          id: 'local-button',
+          type: 'Button',
+          x: 100,
+          y: 100,
+          width: 120,
+          height: 44,
+          props: { label: 'Local button' },
+        },
+      ],
+    });
+    await Promise.resolve();
+  });
+
+  await waitFor(() => expect(screen.getByText('Agent edit landed')).toBeInTheDocument());
+  expect(screen.getByText('rev 5')).toBeInTheDocument();
+  expect(screen.queryByText('Local button')).not.toBeInTheDocument();
+});
 
 test('sends custom canvas dimensions to standalone generation', async () => {
   generateCode.mockResolvedValue({ files: { 'main.py': 'print("ok")' } });
@@ -574,4 +698,20 @@ test('zooms the canvas and exposes layers and alignment controls', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Align right' }));
   expect(screen.getByLabelText('X')).toHaveValue(250);
+});
+
+test('toggles left and right sidebars hidden and visible', () => {
+  render(<App />);
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: /properties/i })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide left sidebar' }));
+  expect(screen.queryByRole('button', { name: 'Add Button' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show left sidebar' }));
+  expect(screen.getByRole('button', { name: 'Add Button' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide right sidebar' }));
+  expect(screen.queryByRole('tab', { name: /properties/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show right sidebar' }));
+  expect(screen.getByRole('tab', { name: /properties/i })).toBeInTheDocument();
 });

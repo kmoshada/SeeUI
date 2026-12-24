@@ -56,19 +56,11 @@ export function useLiveSession({ sessionId, onSnapshot }) {
     if (pendingRef.current > 0) return;
     const view = latestSnapshotRef.current;
     if (!view) return;
-    if (view.revision < appliedRevisionRef.current) {
-      latestSnapshotRef.current = null;
-      latestForceRef.current = false;
-      return;
-    }
     const force = latestForceRef.current;
-    if (view.revision === appliedRevisionRef.current && !force) {
-      latestSnapshotRef.current = null;
-      latestForceRef.current = false;
-      return;
-    }
     latestSnapshotRef.current = null;
     latestForceRef.current = false;
+    if (view.revision < appliedRevisionRef.current) return;
+    if (view.revision === appliedRevisionRef.current && !force) return;
     appliedRevisionRef.current = view.revision;
     setSession(view);
     onSnapshotRef.current?.(view);
@@ -82,9 +74,11 @@ export function useLiveSession({ sessionId, onSnapshot }) {
       const queued = latestSnapshotRef.current;
       if (!queued || view.revision >= queued.revision) {
         latestSnapshotRef.current = view;
-        latestForceRef.current = latestForceRef.current || force;
+        latestForceRef.current =
+          view.revision === queued?.revision
+            ? latestForceRef.current || force
+            : force;
       }
-      setSession(view);
       applyLatestSnapshot();
     },
     [applyLatestSnapshot]

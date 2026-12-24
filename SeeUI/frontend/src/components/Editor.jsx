@@ -23,6 +23,7 @@ import {
   downloadProjectArchive,
   generateCode,
   generateSessionCode,
+  getActiveSession,
   getSharedProject,
 } from '../lib/api';
 import {
@@ -49,6 +50,29 @@ function isEditableElement(element) {
     tag === 'SELECT' ||
     element.isContentEditable === true
   );
+}
+
+const ACTIVE_SESSION_POLL_MS = 2000;
+const ACTIVE_SESSION_FRESH_MS = 15 * 60 * 1000;
+const ACTIVE_SESSION_STORAGE_KEY = 'seeui:auto-live-session';
+
+function isFreshActiveSession(active) {
+  if (!active?.session_id) return false;
+  if (Number(active.viewers) > 0) return true;
+  const timestamps = [active.opened_at, active.updated_at]
+    .map((value) => Date.parse(value || ''))
+    .filter(Number.isFinite);
+  if (!timestamps.length) return true;
+  return Date.now() - Math.max(...timestamps) < ACTIVE_SESSION_FRESH_MS;
+}
+
+function activeSessionSignature(active) {
+  return [
+    active.session_id,
+    active.opened_at || '',
+    active.updated_at || '',
+    active.revision ?? '',
+  ].join(':');
 }
 
 function readSessionId() {
@@ -108,7 +132,7 @@ export default function Editor() {
     syncDocument,
   } = useDocumentHistory();
 
-  const [sessionId] = useState(readSessionId);
+  const [sessionId, setSessionId] = useState(readSessionId);
   const [shareId] = useState(readShareId);
   const isLive = Boolean(sessionId);
 
@@ -126,6 +150,8 @@ export default function Editor() {
   const [documentName, setDocumentName] = useState('Untitled design');
   const [documentId, setDocumentId] = useState(null);
   const [isPreview, setIsPreview] = useState(false);
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [activeModal, setActiveModal] = useState(null);
   const [isArchiving, setIsArchiving] = useState(false);
@@ -155,6 +181,46 @@ export default function Editor() {
 
   const live = useLiveSession({ sessionId, onSnapshot: applyLiveSnapshot });
   const { sendOperations } = live;
+
+  useEffect(() => {
+    if (sessionId || shareId) return undefined;
+    let cancelled = false;
+    let inFlight = false;
+    const joinActiveSession = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const active = await getActiveSession();
+        if (cancelled || !isFreshActiveSession(active)) return;
+        const signature = activeSessionSignature(active);
+        try {
+          if (
+            window.sessionStorage.getItem(ACTIVE_SESSION_STORAGE_KEY) === signature
+          ) {
+            return;
+          }
+          window.sessionStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, signature);
+        } catch {
+          // Ignore storage errors; attaching live is still safe.
+        }
+        const url = new URL(window.location.href);
+        url.search = '';
+        url.searchParams.set('session', active.session_id);
+        window.history.replaceState({}, '', url);
+        setSessionId(active.session_id);
+      } catch {
+        // Transient polling errors should not interrupt standalone editing.
+      } finally {
+        inFlight = false;
+      }
+    };
+    joinActiveSession();
+    const timer = window.setInterval(joinActiveSession, ACTIVE_SESSION_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [sessionId, shareId]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } })
@@ -1009,7 +1075,18 @@ export default function Editor() {
         onDragCancel={handleDragCancel}
       >
         <div className={`editor-body${isPreview ? ' is-preview' : ''}`}>
-          {!isPreview && (
+          {!isPreview && !leftSidebarOpen && (
+            <button
+              type="button"
+              className="sidebar-expand-btn sidebar-expand-left"
+              onClick={() => setLeftSidebarOpen(true)}
+              aria-label="Show left sidebar"
+              title="Show left sidebar"
+            >
+              ›
+            </button>
+          )}
+          {!isPreview && leftSidebarOpen && (
             <aside className="sidebar sidebar-left">
               <div className="panel-tabs" role="tablist" aria-label="Library">
                 <button
@@ -1032,6 +1109,15 @@ export default function Editor() {
                   {components.length > 0 && (
                     <span className="tab-count">{components.length}</span>
                   )}
+                </button>
+                <button
+                  type="button"
+                  className="sidebar-toggle-btn"
+                  onClick={() => setLeftSidebarOpen(false)}
+                  aria-label="Hide left sidebar"
+                  title="Hide left sidebar"
+                >
+                  ‹
                 </button>
               </div>
               <div className="panel-body">
@@ -1072,7 +1158,18 @@ export default function Editor() {
             onZoomChange={handleZoomChange}
           />
 
-          {!isPreview && (
+          {!isPreview && !rightSidebarOpen && (
+            <button
+              type="button"
+              className="sidebar-expand-btn sidebar-expand-right"
+              onClick={() => setRightSidebarOpen(true)}
+              aria-label="Show right sidebar"
+              title="Show right sidebar"
+            >
+              ‹
+            </button>
+          )}
+          {!isPreview && rightSidebarOpen && (
           <aside className="sidebar sidebar-right">
             <div className="panel-tabs" role="tablist" aria-label="Inspector">
               <button
@@ -1093,6 +1190,15 @@ export default function Editor() {
               >
                 Code
                 {fileCount > 0 && <span className={`tab-dot${isStale ? ' is-stale' : ''}`} />}
+              </button>
+              <button
+                type="button"
+                className="sidebar-toggle-btn"
+                onClick={() => setRightSidebarOpen(false)}
+                aria-label="Hide right sidebar"
+                title="Hide right sidebar"
+              >
+                ›
               </button>
             </div>
             <div className="panel-body">
